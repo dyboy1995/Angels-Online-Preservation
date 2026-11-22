@@ -14,8 +14,12 @@ ASTRO_IDS = range(14533, 14569)
 GREEN_IDS = range(20428, 20431)
 CRISTAL, STRAW, SELLO = 54852, 60469, 60470
 COSTES = (0, 1_000_000, 2_500_000, 5_000_000)
-GRUPOS_LOGIN = {515008: 526, 515009: 527, 515010: 528}
-GRUPO_GREEN = 401  # Catalogo completo: pociones, cervezas y nueve monturas.
+GRUPOS_LOGIN = {515008: 580, 515009: 578, 515010: 579}
+# 2026-11-23: el cliente CN actual (update29) movio los grupos. La opcion
+# 513642 del Green Angel apunta al 506 (pociones y gacha de montura con paja);
+# el 401 viejo hoy son los 生命卷轴 del 产包兑换员. El Login Rewarder usa
+# 580/578/579 (在线/顶级/优质), no 526/527/528 (hoy cupones de sorteo).
+GRUPO_GREEN = 506  # Catalogo completo: pociones y montura con paja (60469).
 
 
 def bendecir(ses):
@@ -347,7 +351,7 @@ def canjear(ses, receta_id, veces):
     import app, clases, inventario
     row = xml_rows('exchange.xml').get(int(receta_id)) or {}
     grupo = int(row.get('群組') or 0)
-    if grupo not in (280, 348, GRUPO_GREEN, 526, 527, 528):
+    if grupo not in (280, 348, GRUPO_GREEN, *GRUPOS_LOGIN.values()):
         return False
     def fallo(texto):
         ses.enviar(clases.aviso(texto, tipo=7, msg_id=clases.MSG_TEXTO))

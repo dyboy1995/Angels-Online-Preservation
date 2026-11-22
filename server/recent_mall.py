@@ -18,10 +18,6 @@ def datos():
         for section in ('nodes','node_owners','exchange_owners','messages'):
             data.setdefault(section, {}).update(additions[section])
         data['npcs'].extend(additions['npcs'])
-    # IGG repite por error el titulo de Noryo en el acceso a Winter Holiday.
-    for option in data['nodes']['504816'].get('o', []):
-        if option == [517355,2022800]:
-            option[0] = 517276
     return data
 
 
@@ -34,8 +30,10 @@ def _aviso(ses,text):
 
 
 EXCHANGE_STAGES = {41}
+# Tiles medidos contra el oficial CN 8.6.5.7 (captura del 22/11/2026,
+# work/npcs_cn_*.json): el 扭蛋兑换专员 queda en (175,82), no en (174,82).
 CITY_EXCHANGE_TILES = {41: {'Gear Clerk': (170, 93), 'Party Angel': (174, 91), 'Fashionable': (158, 91), 'Daily Events Clerk': (161, 93), 'Astral Angel': (177, 100), 'Chat Bubble Exchange': (151, 87), 'Reissue Angel': (194, 91)}}
-CITY_EXCHANGE_TILES[41]['Fortunia'] = (174,82)
+CITY_EXCHANGE_TILES[41]['Fortunia'] = (175,82)
 CITY_EXCHANGE_TILES[41]['Scrollmaker'] = (169,71)
 
 
@@ -58,8 +56,13 @@ def poblar(stage):
         return []
     import login
     if stage == 41:
+        # TW Fortunia fuera del censo: el oficial CN solo trae UN 扭蛋兑换专员
+        # (el 401 de lyceum.json); el clon TW se conserva en tw_exchanges.json
+        # por si se quiere restaurar.
         return [_spawn(n)
-                for n in datos()['npcs'] if n['nombre'] not in ('Gear Clerk','Fortunia','Scrollmaker')]
+                for n in datos()['npcs']
+                if n['nombre'] not in ('Gear Clerk', 'Fortunia', 'Scrollmaker',
+                                       'TW Fortunia')]
     tiles = CITY_EXCHANGE_TILES.get(stage, {})
     out = []
     base_id = 71000000 + stage * 10000
@@ -87,7 +90,7 @@ def _spawn(npc):
             npc['nombre'],limite=16,legacy='ascii').ljust(16,b'\0')
         return struct.pack('<H',8)+bytes(body)
     return login._npc_spawn(npc['entity_id'],npc['npc_type'],npc['nombre'],tuple(npc['tile']),
-                            sprite=npc['sprite'],klass=200,direccion=npc['direccion'])
+                            sprite=npc['sprite'],klass=npc.get('klass',200),direccion=npc['direccion'])
 
 
 def pulsar(ses, ent, addr):
@@ -266,16 +269,42 @@ def ajustar_buff(item,entry):
     entry['persist_death']=magic.get('\u6b7b\u4ea1\u4e0d\u6d88\u5931')=='\u662f'
 
 
+@functools.lru_cache(maxsize=1)
+def duenos_de_grupo():
+    """{grupo de exchange.xml: NPC que lo abren}, deducido de los nodos.
+
+    exchange_owners guarda UN dueno por grupo, pero un mismo grupo puede
+    abrirse desde dos NPC: los nueve grupos 184/207/235/241/315/483/508/553/582
+    cuelgan del Gear Clerk CN (raiz 505823, el arbol de spmsg del cliente
+    8.6.5.7) Y del arbol reconstruido del Fashionable (504816). Al quedarse
+    el dict con el ultimo (el merge de tw_exchanges lo pisa), el Gear Clerk
+    rechazaba el canje con "Open this exchange at Fashionable first." a un
+    metro de su ventana. node_owners, que si sabe a quien pertenece cada
+    nodo, manda; exchange_owners queda de resguardo para grupos sin nodos.
+    """
+    duenos={}
+    datos_=datos()
+    for k,n in datos_['nodes'].items():
+        for a in n.get('a',()):
+            if a[0]==98 and a[1]:
+                dueno=datos_['node_owners'].get(k)
+                if dueno:duenos.setdefault(str(a[1][0]),set()).add(dueno)
+    return duenos
+
+
 def canjear(ses,recipe_id,times):
     import app
     from house_services import xml_rows
     row=xml_rows('exchange.xml').get(int(recipe_id),{})
     group=str(row.get('\u7fa4\u7d44') or '')
+    duenos=set(duenos_de_grupo().get(group) or ())
     owner=datos()['exchange_owners'].get(group)
-    if not owner:return False
-    if (not cerca(ses,owner) or getattr(ses,'_lyceum_exchange',None)!=int(group)
-            or getattr(ses,'_recent_mall_npc',None)!=owner):
-        _aviso(ses,'Open this exchange at %s first.'%owner);return True
+    if owner:duenos.add(owner)
+    if not duenos:return False
+    actual=getattr(ses,'_recent_mall_npc',None)
+    if (actual not in duenos or getattr(ses,'_lyceum_exchange',None)!=int(group)
+            or not cerca(ses,actual)):
+        _aviso(ses,'Open this exchange at %s first.'%(actual or sorted(duenos)[0]));return True
     recipe=app._obtener_receta_exchange(recipe_id)
     if not recipe or not recipe['materiales'] or not recipe['premios']:
         _aviso(ses,'Invalid exchange recipe.');return True

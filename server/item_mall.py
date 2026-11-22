@@ -1,9 +1,13 @@
 """Native Item Mall, with local account-wide Angel Gold and atomic deliveries.
 
 REA: c2s012D requests mall data, NOT radar. s2c005F is catalog(U8 flags+U32
-count+57-byte rows),0061 is the gift list and0062 the Angel Gold balance. No
-paid balance, gift stock or current promotions can be inferred from a YouTube
-screenshot.
+count+57-byte rows),0061 is the gift list and0062 the Angel Gold balance.
+Captured from the live CN official server 2026-11-22: the reply to 012D is
+TWO 005F packets (0x01 base batch clearing the table + 0x04 additions
+refreshing the UI, 1052+182 rows) followed by 0062 and 0061. The catalog
+ships that capture verbatim (tools/extraer_mall_cn.py +
+tools/actualizar_mall_cn.py); the old client-mall.xml build stays in
+tools/build_item_mall_cn.py, previous data in data/backups.
 Karma authorized the original catalog and a ONE-TIME1,000,000 AG per account.
 """
 import datetime as dt
@@ -59,11 +63,14 @@ def disponibles(now=None):
     rows=[r for r in datos()['rows']
             if (not r['start'] or (_timestamp(r['start']) is not None and _timestamp(r['start'])<=now))
             and (not r['end'] or (_timestamp(r['end']) is not None and now<_timestamp(r['end'])))]
+    # Catalogo capturado del oficial (filas con 'batch'): el orden ya viene del
+    # servidor real, incluido su Top Sale; el ranking por compras locales solo
+    # aplica al formato anterior, sin 'batch'.
+    if any('batch' in r for r in rows):return rows
     return _top_sales(rows,now)
 
 
-def catalogo(now=None):
-    rows=disponibles(now)
+def _mensaje_005f(bandera,rows):
     records=[]
     for r in rows:
         records.append(struct.pack('<9I11siIH',r['id'],r['item'],r['flags'],r['sort'],r['category'],
@@ -72,7 +79,23 @@ def catalogo(now=None):
     # 005F starts with flags: 0x01 clears the client table, 0x04 refreshes the
     # mall UI. Without this byte the client reads the count one byte too early
     # and shows an empty catalog.
-    return struct.pack('<HBI',0x005F,0x05,len(rows))+b''.join(records)
+    return struct.pack('<HBI',0x005F,bandera,len(rows))+b''.join(records)
+
+
+def catalogo(now=None):
+    """Lista de mensajes 0x005F. El oficial manda DOS: lote base con 0x01
+    (limpia la tabla) y lote de altas con 0x04 (refresca la UI), capturado el
+    2026-11-22 tras el 0x012D. Una sola tanda ya no cabe: 1234 filas x 57 B
+    superan el largo u16 del frame. Filas sin 'batch' (formato anterior) van
+    en un unico paquete con 0x05 como antes."""
+    rows=disponibles(now)
+    if any('batch' in r for r in rows):
+        mensajes=[]
+        for marca,bandera in ((1,0x01),(2,0x04)):
+            grupo=[r for r in rows if r.get('batch')==marca]
+            if grupo:mensajes.append(_mensaje_005f(bandera,grupo))
+        return mensajes
+    return [_mensaje_005f(0x05,rows)]
 
 
 def _schema(con):
@@ -247,7 +270,15 @@ def procesar(ses,opcode,body):
     if not getattr(ses,'personaje',None) or getattr(ses,'rol',None)!='mundo':return False
     if opcode==0x012D:
         if body:return True  # exact native request is empty
-        ses.enviar(catalogo(),almacen(ses.usuario),struct.pack('<HI',0x0062,saldo(ses.usuario)))
+        # Orden medido en el oficial (captura 2026-11-22): catalogo(s), saldo
+        # 0x0062 y despues el almacen 0x0061. Cada 0x005F en su PROPIO frame:
+        # enviar() empaqueta todos sus argumentos en un solo frame y el largo
+        # del frame es u16 -- las dos tandas juntas hacen 70371 B, el largo
+        # se envuelve (& 0xFFFF = 4835) y el cliente se desincroniza y suelta
+        # la conexion justo al abrir el Mall (asi rompio el 2026-11-22).
+        for mensaje in catalogo():
+            ses.enviar(mensaje)
+        ses.enviar(struct.pack('<HI',0x0062,saldo(ses.usuario)),almacen(ses.usuario))
         return True
     if opcode in (0x012B,0x012C):
         if len(body)!=(5 if opcode==0x012B else 21):return True
@@ -268,7 +299,10 @@ def procesar(ses,opcode,body):
         return True
     if opcode==0x012E:
         # Native client also uses this as a catalog product availability check.
-        ses.enviar(catalogo(),struct.pack('<HI',0x0062,saldo(ses.usuario)))
+        # Mismo motivo que en 0x012D: cada 0x005F en su propio frame.
+        for mensaje in catalogo():
+            ses.enviar(mensaje)
+        ses.enviar(struct.pack('<HI',0x0062,saldo(ses.usuario)))
         return True
     if opcode==0x002F and body and body[0] in (20,21,22):
         if body[0] in (20,21):ses.enviar(almacen(ses.usuario))

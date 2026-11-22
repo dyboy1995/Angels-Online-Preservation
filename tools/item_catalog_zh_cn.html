@@ -18,12 +18,12 @@ html{scroll-behavior:smooth}
 body{margin:0;min-height:100vh;background:linear-gradient(180deg,#e8f1f6 0,#f4f8fb 260px,#f4f8fb 100%)}
 button,input,select{font:inherit}
 button{color:var(--accent)}
-.shell{max-width:1520px;margin:0 auto;padding:30px 28px 52px}
+.shell{max-width:1620px;margin:0 auto;padding:30px 28px 52px}
 .titlebar{display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
 .eyebrow{margin:0 0 7px;color:var(--accent);font-size:12px;font-weight:800;letter-spacing:.12em}
 h1{margin:0;color:#103b54;font-size:32px;line-height:1.25}
 .build{margin:5px 0 0;color:var(--muted);font-size:12px;line-height:1.7;text-align:right;white-space:nowrap}
-.lead{max-width:1100px;margin:14px 0 0;color:#405b6d;font-size:15px;line-height:1.75}
+.lead{max-width:1150px;margin:14px 0 0;color:#405b6d;font-size:15px;line-height:1.75}
 .lead code{white-space:nowrap}
 .stats{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 16px}
 .stat{display:inline-flex;align-items:baseline;gap:6px;padding:7px 11px;border:1px solid var(--line);
@@ -67,7 +67,7 @@ button.secondary:hover{background:var(--accent-soft);border-color:#9fc1d3}
 .page-size-field{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:13px;white-space:nowrap}
 .page-size-field select{width:auto;min-height:36px;padding:6px 28px 6px 9px}
 .table-wrap{overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--shadow)}
-table{width:100%;min-width:1080px;border-collapse:collapse;font-size:14px}
+table{width:100%;min-width:1330px;border-collapse:collapse;font-size:14px}
 thead th{background:#173d52;color:#fff;text-align:left;font-size:12px;font-weight:700;white-space:nowrap}
 thead th:not([data-sort]){padding:12px 14px}
 .sort-button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;
@@ -81,15 +81,20 @@ tbody tr:nth-child(even){background:#f8fbfc}
 tbody tr:hover{background:#eef7fb}
 tbody tr:last-child td{border-bottom:0}
 td:first-child{width:84px}
-td:nth-child(2){min-width:185px;max-width:270px}
-td:nth-child(3){min-width:250px;max-width:430px}
-td:nth-child(5){width:106px;white-space:nowrap}
-td:last-child{min-width:175px}
+td:nth-child(2){min-width:185px;max-width:280px}
+td:nth-child(3){min-width:260px;max-width:500px}
+td:nth-child(5){width:92px;white-space:nowrap}
+td:nth-child(6){width:118px;white-space:nowrap}
+td:last-child{min-width:165px}
 .id-code{display:inline-block;padding:2px 6px;border-radius:5px;background:#edf3f7;color:#3d5b6d;
   font-family:Consolas,"Cascadia Mono",monospace;font-size:12px}
 .item-name{color:#115a7a;font-weight:700;overflow-wrap:anywhere}
 .missing{color:#a3520c;font-weight:700}
-.server-name{display:block;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
+.server-name{display:block;margin-top:2px;color:#6b8494;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.desc-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:#435e70;font-size:13px;line-height:1.65}
+.desc-none{color:#9fb0bc}
+.attrs-line{margin:5px 0 0;padding-left:9px;border-left:2px solid var(--line);color:#51707f;
+  font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .badge{display:inline-flex;align-items:center;margin:0 4px 2px 0;padding:2px 8px;border:1px solid var(--line);
   border-radius:999px;background:#f3f8fa;color:#4f6878;font-size:12px;line-height:1.55;white-space:nowrap}
 .badge.group{background:#eef2f6;border-color:#d2dce5;color:#3e5668;font-weight:700}
@@ -103,19 +108,20 @@ td:last-child{min-width:175px}
 .badge.q-orange{background:#fff0e5;border-color:#efd1b9;color:#9a561f}
 .badge.q-red{background:#fbe9e7;border-color:#ebc4be;color:#973d32}
 .badge.q-other{background:#f3ecfa;border-color:#ddccef;color:#67478d}
+.badge.flag-notrade{background:#fbe9e7;border-color:#ebc4be;color:#973d32;font-weight:700}
+.badge.flag-bind{background:#e7f2fb;border-color:#c3dcf0;color:#1d5e8e;font-weight:700}
+.badge.flag-noserver{background:#fff6d9;border-color:#eedca2;color:#7d5a00;font-weight:700}
+.meta-line{color:#5e7787;font-size:12.5px;line-height:1.7;font-variant-numeric:tabular-nums}
+.meta-line .meta-none{color:#9fb0bc}
 .level-cell{font-weight:700;color:#284e63;font-variant-numeric:tabular-nums}
 .level-cell.none{color:#99aab5;font-weight:400}
 .command{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .command code{padding:3px 6px;border-radius:5px;background:#f1f5f8;color:#365365;
   font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;user-select:all}
+.command .no-server{color:#a3520c;font-size:12.5px;font-weight:700}
 button.copy{min-height:0;padding:4px 8px;border-color:var(--line-strong);background:#fff;
   color:var(--accent);font-size:12px;font-weight:700}
 button.copy:hover{background:var(--accent-soft)}
-details{margin-top:7px;max-width:540px}
-summary{cursor:pointer;color:var(--accent);font-size:12.5px;font-weight:700}
-summary:hover{color:var(--accent-strong)}
-tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--line);
-  color:#435e70;font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
 .empty{padding:42px 18px;text-align:center;color:var(--muted)}
 .empty strong{display:block;margin-bottom:5px;color:var(--ink);font-size:16px}
 .empty p{margin:0 0 14px}
@@ -127,7 +133,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
 .jump-form{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
 .jump-form input{width:76px;min-height:36px;padding:6px 8px}
 .jump-form button{min-height:36px;padding:6px 10px;font-size:13px}
-.footnote{max-width:1120px;margin:13px 0 0;color:var(--muted);font-size:12px;line-height:1.75}
+.footnote{max-width:1150px;margin:13px 0 0;color:var(--muted);font-size:12px;line-height:1.75}
 .footnote code{white-space:nowrap}
 .toast{position:fixed;right:22px;bottom:22px;z-index:20;max-width:min(390px,calc(100vw - 44px));
   padding:10px 14px;border-radius:8px;background:#173d52;color:#fff;font-size:13px;
@@ -172,13 +178,13 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
       </div>
       <p class="build">数据生成于 __GENERATED_AT__<br>不连接游戏 · 不执行 GM 命令</p>
     </div>
-    <p class="lead">按 ID、中文名、服务端名或分类检索；分类下拉先按武器、防具、宠物、坐骑等大类分组，展开后可选轻甲、法袍、饰品等细分，再组合等级区间、品质和中文映射筛选。查到 ID 后复制 <code>/item ID 1</code>，在 Preservation 服务端使用。</p>
+    <p class="lead">全部数据直接取自当前简中客户端 <code>D:\天使之恋Online</code> 的 item 表：说明一列完整平铺、直接可读，不用逐条点开；说明与装备属性都能作为关键词搜索。分类下拉先按武器、防具、宠物、坐骑等大类分组，展开后可选轻甲、法袍、饰品等细分，再组合等级区间、品质筛选。查到 ID 后复制 <code>/item ID 1</code>，在 Preservation 服务端使用。</p>
     <div class="stats" id="summary" aria-label="目录概况"></div>
     <div class="note">
       <strong>有记录不等于可用或可掉落。</strong>缺中文映射、测试/隐藏或新版本道具请先用小号核验。
       <details>
         <summary>数据口径与翻译说明</summary>
-        <p>数据来自服务端 <code>corpus/content.db</code>，中文名称与说明来自当前客户端的本地汉化数据。说明优先采用客户端官方中文并转为简体；少数未提供官方译文的旧活动文案显示“暂无官方中文说明”。</p>
+        <p>名称与说明来自当前客户端 <code>D:\天使之恋Online</code> pak 内的 <code>setting/gb/item*.xml</code>（每张表取 pak 编号最高的一版，与客户端加载顺序一致；属性名沿用繁体，文本已是简体）。简体名称优先采用官方本地化映射（zh_CN.json），缺失时由客户端名称补齐。英文名取自服务端 <code>corpus/content.db</code> 供搜索对照。带“客户端缺失”徽标的是服务端存在、当前客户端已删除的旧 ID。个别早期活动文案没有官方中文版本，会显示“暂无官方中文说明”。</p>
       </details>
     </div>
   </header>
@@ -189,8 +195,8 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
       <div class="search-row">
         <label class="field search-field">
           <span>搜索道具</span>
-          <span class="field-hint" id="search-hint">ID、中文名、服务端名或分类；空格分隔的关键词需同时匹配</span>
-          <input id="query" type="search" aria-describedby="search-hint" placeholder="例如：19814、药水、饰品、防具、Superwing">
+          <span class="field-hint" id="search-hint">ID、中文名、英文名、分类，或说明/属性中的任意文字（如“福袋”“翅膀”“经验”）；空格分隔的关键词需同时匹配</span>
+          <input id="query" type="search" aria-describedby="search-hint" placeholder="例如：19814、菁英法师福袋、翅膀、药水、Superwing">
         </label>
         <button id="reset" class="secondary reset" type="button">清除筛选</button>
       </div>
@@ -214,10 +220,12 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
             <option value="id-desc">ID · 降序</option>
             <option value="level-asc">等级 · 低到高（空值最后）</option>
             <option value="level-desc">等级 · 高到低（空值最后）</option>
-            <option value="zh-asc">中文名 · A 到 Z</option>
-            <option value="zh-desc">中文名 · Z 到 A</option>
-            <option value="en-asc">服务端名 · A 到 Z</option>
-            <option value="en-desc">服务端名 · Z 到 A</option>
+            <option value="weight-asc">重量 · 轻到重（空值最后）</option>
+            <option value="weight-desc">重量 · 重到轻（空值最后）</option>
+            <option value="zh-asc">名称 · A 到 Z</option>
+            <option value="zh-desc">名称 · Z 到 A</option>
+            <option value="en-asc">英文名 · A 到 Z</option>
+            <option value="en-desc">英文名 · Z 到 A</option>
             <option value="kind-asc">分类 · 按大类顺序</option>
             <option value="kind-desc">分类 · 按大类逆序</option>
             <option value="quality-desc">品质 · 高到低</option>
@@ -244,7 +252,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
         <div class="result-summary">
           <p id="count" role="status" aria-live="polite">正在整理目录……</p>
           <p id="range"></p>
-          <p class="scroll-hint">表格可左右滑动查看分类、等级和 GM 命令。</p>
+          <p class="scroll-hint">表格可左右滑动查看分类、等级、重量和 GM 命令。</p>
         </div>
         <label class="page-size-field" for="page-size">每页
           <select id="page-size" aria-label="每页显示条数">
@@ -261,10 +269,11 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
           <thead>
             <tr>
               <th scope="col" data-sort="id" aria-sort="none"><button class="sort-button" type="button">ID<span class="sort-indicator" aria-hidden="true">⇅</span></button></th>
-              <th scope="col" data-sort="zh" aria-sort="none"><button class="sort-button" type="button">中文名称<span class="sort-indicator" aria-hidden="true">⇅</span></button></th>
-              <th scope="col" data-sort="en" aria-sort="none"><button class="sort-button" type="button">服务端名称 / 中文说明<span class="sort-indicator" aria-hidden="true">⇅</span></button></th>
+              <th scope="col" data-sort="zh" aria-sort="none"><button class="sort-button" type="button">名称（含英文对照）<span class="sort-indicator" aria-hidden="true">⇅</span></button></th>
+              <th scope="col">说明 / 装备属性</th>
               <th scope="col" data-sort="kind" aria-sort="none"><button class="sort-button" type="button">分类 / 品质<span class="sort-indicator" aria-hidden="true">⇅</span></button></th>
               <th scope="col" data-sort="level" aria-sort="none"><button class="sort-button" type="button">等级<span class="sort-indicator" aria-hidden="true">⇅</span></button></th>
+              <th scope="col" data-sort="weight" aria-sort="none"><button class="sort-button" type="button">重量 / 价格<span class="sort-indicator" aria-hidden="true">⇅</span></button></th>
               <th scope="col">GM 命令</th>
             </tr>
           </thead>
@@ -286,7 +295,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
           <button class="secondary" type="submit">前往</button>
         </form>
       </nav>
-      <p class="footnote">分类下拉按一级大类分组，展开后显示细分类；“防具”下分为轻甲、重甲、法袍、铠甲、其他衣服，以及头饰、手套、鞋子、披风、饰品、盾牌、背包、徽章。衣服类细分由物品名称推断，可能与客户端原始“衣服”分类不完全一致。等级字段优先采用“等级限制”，缺失时采用物品等级；排序时空值始终放在最后，少量原始负等级（常见于测试或特殊道具）仍按数值参与排序。每页可选 20、50、100 或 200 条。ID 重复时按服务端查询顺序选取首条。原始图标版目录见项目根目录 <code>items.html</code>。</p>
+      <p class="footnote">分类下拉按一级大类分组，展开后显示细分类；“防具”下分为轻甲、重甲、法袍、铠甲、其他衣服，以及头饰、手套、鞋子、披风、饰品、盾牌、背包、徽章。衣服类细分由物品名称推断，可能与客户端原始“衣服”分类不完全一致。等级字段优先采用“等级限制”，缺失时采用物品等级；排序时空值始终放在最后，少量原始负等级（常见于测试或特殊道具）仍按数值参与排序。“价”为客户端 <code>價格</code>（商店参考价），“收购”为 <code>收購價格</code>（卖给 NPC）；“不可交易”与“装备绑定”为客户端标记。重量排序按数值进行。每页可选 20、50、100 或 200 条。ID 在多张 item 表重复时按客户端加载顺序（item → item9）取首条。原始图标版目录见项目根目录 <code>items.html</code>。</p>
     </section>
   </main>
 </div>
@@ -334,7 +343,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     {
       key: 'craft', label: '配方与材料', short: '配方材料',
       kinds: ['配方', '卷軸', '訂單', '寶石', '彈藥', '箭矢', '打孔道具', '強化道具',
-        '附魔', '融合劑', 'DNA道具', '特殊碎片', '地圖碎片', '挖寶石道具'],
+        '附魔', '融合劑', 'DNA道具', '特殊碎片', '地圖碎片', '挖寶石道具', '寶圖', '染劑'],
     },
     {
       key: 'gift', label: '礼包与卡片', short: '礼包卡片',
@@ -348,7 +357,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     {
       key: 'tool', label: '工具与杂项', short: '工具杂项',
       kinds: ['幸運骰', '魔力骰', '星盤金幣抽', '星盤賓果', '小鋼珠', '小遊戲道具',
-        '更名道具', '鐵鍬', '釣竿', '魯易浮標', '防禦塔', '儲值道具', '金錢', '未分类'],
+        '更名道具', '鐵鍬', '鐮刀', '釣竿', '魯易浮標', '防禦塔', '儲值道具', '金錢', '未分类'],
     },
   ];
   const groups = new Map(groupDefinitions.map(group => [group.key, group]));
@@ -378,9 +387,10 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     '農場種子': '农场种子', '加速肥料': '肥料', '驅蟲劑': '驱虫剂',
     '隱藏': '隐藏 任务', '幸運骰': '幸运骰', '魔力骰': '魔力骰',
     '小遊戲道具': '小游戏', '更名道具': '改名', '鐵鍬': '铁锹 铲子',
-    '釣竿': '鱼竿 钓鱼', '魯易浮標': '浮标', '防禦塔': '防御塔',
+    '鐮刀': '镰刀', '釣竿': '鱼竿 钓鱼', '魯易浮標': '浮标', '防禦塔': '防御塔',
     '儲值道具': '充值', '金錢': '金币', '星盤金幣抽': '星盘',
     '星盤賓果': '星盘', '小鋼珠': '小钢珠',
+    '寶圖': '宝图 藏宝图', '染劑': '染剂 染色',
   };
   const kindLabels = {
     'DNA道具': 'DNA道具', '一般': '一般', '傢俱': '家具', '儲值道具': '充值道具',
@@ -401,7 +411,8 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     '經驗卷': '经验卷', '經驗球': '经验球', '背包': '背包', '融合劑': '融合剂',
     '衣服': '衣服', '表情卡': '表情卡', '訂單': '订单', '計時道具': '计时道具',
     '農場種子': '农场种子', '配方': '配方', '金錢': '金币', '釣竿': '钓竿', '錘': '锤',
-    '鐵鍬': '铁锹', '防禦塔': '防御塔', '附魔': '附魔', '隱藏': '隐藏', '鞋子': '鞋子',
+    '鐵鍬': '铁锹', '鐮刀': '镰刀', '寶圖': '宝图', '染劑': '染剂',
+    '防禦塔': '防御塔', '附魔': '附魔', '隱藏': '隐藏', '鞋子': '鞋子',
     '頭飾': '头饰', '飾品': '饰品', '驅蟲劑': '驱虫剂', '魔力骰': '魔力骰',
     '魯易浮標': '鲁易浮标',
   };
@@ -414,7 +425,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     mount: ['坐骑'],
     consumable: ['一般', '经验卷', '经验球', '技能经验球', '计时道具'],
     craft: ['配方', '卷轴', '订单', '打孔道具', '强化道具', '附魔', '融合剂', 'DNA道具',
-      '宝石', '弹药', '箭矢', '特殊碎片', '地图碎片', '挖宝石道具'],
+      '宝石', '弹药', '箭矢', '特殊碎片', '地图碎片', '挖宝石道具', '宝图', '染剂'],
     gift: ['红包', '礼物', '扭蛋', '卡片', '字卡', '表情卡'],
     fashion: ['纸娃娃', '对话泡泡'],
     mecha: ['机甲', '机甲零件'],
@@ -422,7 +433,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     quest: ['隐藏'],
     farm: ['农场种子', '加速肥料', '驱虫剂'],
     tool: ['幸运骰', '魔力骰', '星盘金币抽', '星盘宾果', '小钢珠', '小游戏道具',
-      '更名道具', '铁锹', '钓竿', '鲁易浮标', '防御塔', '充值道具', '金币', '未分类'],
+      '更名道具', '铁锹', '镰刀', '钓竿', '鲁易浮标', '防御塔', '充值道具', '金币', '未分类'],
   };
   const fineOrderIndex = new Map(
     Object.entries(fineOrders).map(([key, labels]) => [key, new Map(labels.map((label, index) => [label, index]))]),
@@ -474,7 +485,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
   let searchTimer;
   let toastTimer;
 
-  function parseLevel(value) {
+  function parseNumber(value) {
     const text = String(value ?? '').trim();
     if (!text) return null;
     const number = Number(text);
@@ -494,17 +505,24 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
   let namedCount = 0;
   let describedCount = 0;
   let leveledCount = 0;
+  let attrCount = 0;
 
   for (const item of items) {
     if (!item.kind) item.kind = '未分类';
-    item._level = parseLevel(item.level);
+    item._level = parseNumber(item.level);
+    item._weight = parseNumber(item.weight);
     item._group = groupOfKind.get(item.kind) || 'tool';
     item._fineKind = fineKindOf(item);
     const group = groups.get(item._group);
-    item._search = `${item.id} ${item.zh} ${item.en} ${item.kind} ${item._fineKind} ${item.quality} ${group.short} ${kindLabels[item.kind] || ''} ${kindAliases[item.kind] || ''}`.toLowerCase();
+    item._search = [
+      item.id, item.zh, item.en, item.kind, item._fineKind, item.quality,
+      group.short, kindLabels[item.kind] || '', kindAliases[item.kind] || '',
+      item.description || '', item.attrs || '',
+    ].join(' ').toLowerCase();
     if (item.zh) namedCount += 1;
-    if (item.description) describedCount += 1;
+    if (item.description && item.description !== '暂无官方中文说明。') describedCount += 1;
     if (item._level !== null) leveledCount += 1;
+    if (item.attrs) attrCount += 1;
     groupCounts.set(item._group, (groupCounts.get(item._group) || 0) + 1);
     if (!fineCountsByGroup.has(item._group)) fineCountsByGroup.set(item._group, new Map());
     const groupKinds = fineCountsByGroup.get(item._group);
@@ -522,6 +540,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
       [items.length, '条记录'],
       [namedCount, '有中文名'],
       [describedCount, '有说明'],
+      [attrCount, '有属性'],
       [leveledCount, '有等级字段'],
       [groupCounts.size, '个大类'],
       [fineKeys.size, '个细分'],
@@ -591,6 +610,15 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     return element;
   }
 
+  function badge(parent, className, text, title) {
+    const element = document.createElement('span');
+    element.className = `badge ${className}`;
+    element.textContent = text;
+    if (title) element.title = title;
+    parent.append(element);
+    return element;
+  }
+
   function showToast(message) {
     toast.textContent = message;
     toast.classList.add('show');
@@ -626,57 +654,88 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     idCode.textContent = item.id;
     idCell.append(idCode);
 
-    const nameCell = cell(row, item.zh || '无中文映射');
-    nameCell.className = item.zh ? 'item-name' : 'missing';
+    const nameCell = cell(row, '');
+    const name = document.createElement('span');
+    name.className = item.zh ? 'item-name' : 'missing';
+    name.textContent = item.zh || '无中文映射';
+    nameCell.append(name);
+    if (item.en) {
+      const english = document.createElement('span');
+      english.className = 'server-name';
+      english.textContent = item.en;
+      nameCell.append(english);
+    }
 
-    const serverCell = cell(row, '');
-    const serverName = document.createElement('span');
-    serverName.className = 'server-name';
-    serverName.textContent = item.en || '未命名记录';
-    serverCell.append(serverName);
+    const descCell = cell(row, '');
     if (item.description) {
-      const details = document.createElement('details');
-      const summary = document.createElement('summary');
-      summary.textContent = `说明 · ${item.table}`;
-      const description = document.createElement('p');
-      description.textContent = item.description;
-      details.append(summary, description);
-      serverCell.append(details);
+      const text = document.createElement('p');
+      text.className = item.description === '暂无官方中文说明。' ? 'desc-text desc-none' : 'desc-text';
+      text.textContent = item.description;
+      descCell.append(text);
+    } else {
+      const none = document.createElement('p');
+      none.className = 'desc-text desc-none';
+      none.textContent = '—';
+      descCell.append(none);
+    }
+    if (item.attrs) {
+      const attrs = document.createElement('p');
+      attrs.className = 'attrs-line';
+      attrs.textContent = item.attrs;
+      descCell.append(attrs);
     }
 
     const categoryCell = cell(row, '');
     const group = groups.get(item._group);
-    const groupBadge = document.createElement('span');
-    groupBadge.className = 'badge group';
-    groupBadge.textContent = group.short;
-    groupBadge.title = group.label;
-    const kindBadge = document.createElement('span');
-    kindBadge.className = 'badge kind';
-    kindBadge.textContent = item._fineKind;
-    kindBadge.title = `客户端原始分类：${item.kind}`;
-    categoryCell.append(groupBadge, kindBadge);
-    if (item.quality) {
-      const qualityBadge = document.createElement('span');
-      qualityBadge.className = `badge ${qualityClass.get(item.quality) || 'q-other'}`;
-      qualityBadge.textContent = item.quality;
-      categoryCell.append(qualityBadge);
-    }
+    badge(categoryCell, 'group', group.short, group.label);
+    badge(categoryCell, 'kind', item._fineKind, `客户端原始分类：${item.kind}`);
+    if (item.quality) badge(categoryCell, qualityClass.get(item.quality) || 'q-other', item.quality);
+    if (item.notrade) badge(categoryCell, 'flag-notrade', '不可交易');
+    if (item.bind) badge(categoryCell, 'flag-bind', '装备绑定');
+    if (item.noserver) badge(categoryCell, 'flag-noserver', '客户端缺失',
+      '服务端 content.db 里存在，但当前客户端 item 表中已无此 ID');
 
     const levelCell = cell(row, item._level === null ? '—' : `Lv ${item.level}`);
     levelCell.className = item._level === null ? 'level-cell none' : 'level-cell';
 
+    const metaCell = cell(row, '');
+    const metaLines = [];
+    if (item.weight) metaLines.push(`重 ${item.weight}`);
+    if (item.price) metaLines.push(`价 ${item.price}`);
+    if (item.sell) metaLines.push(`收购 ${item.sell}`);
+    if (item.stack) metaLines.push('可堆叠');
+    const meta = document.createElement('span');
+    meta.className = metaLines.length ? 'meta-line' : 'meta-line';
+    if (metaLines.length) {
+      meta.textContent = metaLines.join(' · ');
+    } else {
+      meta.className = 'meta-line';
+      const dash = document.createElement('span');
+      dash.className = 'meta-none';
+      dash.textContent = '—';
+      meta.append(dash);
+    }
+    metaCell.append(meta);
+
     const commandCell = cell(row, '');
     const command = document.createElement('div');
     command.className = 'command';
-    const commandText = document.createElement('code');
-    commandText.textContent = `/item ${item.id} 1`;
-    const copyButton = document.createElement('button');
-    copyButton.type = 'button';
-    copyButton.className = 'copy';
-    copyButton.textContent = '复制';
-    copyButton.setAttribute('aria-label', `复制命令 ${commandText.textContent}`);
-    copyButton.addEventListener('click', () => copyCommand(commandText.textContent, commandText));
-    command.append(commandText, copyButton);
+    if (item.noserver) {
+      const warning = document.createElement('span');
+      warning.className = 'no-server';
+      warning.textContent = '服务端无此 ID';
+      command.append(warning);
+    } else {
+      const commandText = document.createElement('code');
+      commandText.textContent = `/item ${item.id} 1`;
+      const copyButton = document.createElement('button');
+      copyButton.type = 'button';
+      copyButton.className = 'copy';
+      copyButton.textContent = '复制';
+      copyButton.setAttribute('aria-label', `复制命令 ${commandText.textContent}`);
+      copyButton.addEventListener('click', () => copyCommand(commandText.textContent, commandText));
+      command.append(commandText, copyButton);
+    }
     commandCell.append(command);
 
     return row;
@@ -686,7 +745,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     const row = document.createElement('tr');
     const emptyCell = cell(row, '');
     emptyCell.className = 'empty';
-    emptyCell.colSpan = 6;
+    emptyCell.colSpan = 7;
     const title = document.createElement('strong');
     title.textContent = '没有匹配的道具';
     const hint = document.createElement('p');
@@ -752,6 +811,9 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
       switch (state.sortKey) {
         case 'level':
           comparison = compareNullable(left._level, right._level, direction, (a, b) => a - b);
+          break;
+        case 'weight':
+          comparison = compareNullable(left._weight, right._weight, direction, (a, b) => a - b);
           break;
         case 'quality':
           comparison = compareNullable(rankOf(left.quality), rankOf(right.quality), direction, (a, b) => a - b);
@@ -831,7 +893,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
         if (selectedCoverage === 'no' && item.zh) return false;
         if (minimum !== null && (item._level === null || item._level < minimum)) return false;
         if (maximum !== null && (item._level === null || item._level > maximum)) return false;
-        if (described.checked && !item.description) return false;
+        if (described.checked && (!item.description || item.description === '暂无官方中文说明。')) return false;
         for (const word of words) {
           if (!item._search.includes(word)) return false;
         }

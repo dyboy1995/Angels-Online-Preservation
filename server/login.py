@@ -1422,6 +1422,16 @@ def poblar(stage: int, player_level=1):
     for e in d.get('spawns', []):
         if e.get('hex'):
             crudo = bytearray(bytes.fromhex(e['hex']))
+            # El registro nativo de 0x0008 mide SIEMPRE 63 bytes (medido en
+            # las capturas CN e IGG). Uno editado a mano se quedo en 62 y el
+            # cliente reventaba al cargar el mapa (EIP 0x510AB6, lectura de
+            # un prototipo NULL): el handler avanza por registros de 63 y
+            # con uno corto se desalinea. Se normaliza aqui para que un JSON
+            # mal editado no pueda volver a tumbar el cliente.
+            if len(crudo) != 63:
+                log.warning('spawn %r con %d bytes en lyceum.json (nativo 63); '
+                            'se rellena/recorta', e.get('nombre'), len(crudo))
+                crudo = bytearray(bytes(crudo[:63]).ljust(63, b'\0'))
             if e.get('direccion') is not None:
                 # Una direccion explicita tambien debe aplicarse al spawn
                 # capturado: antes Astrologer ignoraba el campo del JSON.

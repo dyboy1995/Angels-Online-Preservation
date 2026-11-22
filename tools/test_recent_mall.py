@@ -40,34 +40,54 @@ def test_2026_anniversary_angel_opens_and_runs_the_isolated_coin_exchange(world)
     s.personaje.stage=41;s.personaje.tile_x,s.personaje.tile_y=165,86
     spawns=rm.poblar(41)
     assert sum(struct.unpack_from('<I',packet,2)[0]==71410010 for packet in spawns)==1
+    assert sum(struct.unpack_from('<I',packet,2)[0]==71410141 for packet in spawns)==1
+    # Disposicion del oficial CN 8.6.5.7 (captura del 22/11/2026): dos
+    # 周年庆天使, en (165,86) y (168,85), direccion 5 y klass 400.
+    cuerpos={struct.unpack_from('<I',packet,2)[0]:packet[2:]
+             for packet in spawns if packet[:2]==b'\x08\0'}
+    for entity,tile in ((71410010,(165,86)),(71410141,(168,85))):
+        body=cuerpos[entity]
+        assert struct.unpack_from('<II',body,8)==tile
+        assert body[33]==5
+        assert struct.unpack_from('<I',body,34)[0]==40786
+        assert struct.unpack_from('<I',body,40)[0]==400
+        assert struct.unpack_from('<H',body,45)[0]==14771
     click(s,71410010)
     assert mid(s)==514661
     answer(s,1)
     assert mid(s)==509279
     answer(s,0)
-    assert s._lyceum_exchange==2417
+    assert s._lyceum_exchange==685
     assert s._recent_mall_npc=='Anniversary Angel'
-    assert struct.pack('<HI',0x151,2417) in s.packets
+    assert struct.pack('<HI',0x151,685) in s.packets
 
+    # Arbol oficial CN (spmsg, captura 2026-11-23): este NPC sirve la 第三波
+    # (防具类) = grupo 685; el de (168,85) sirve la 第二波 (武器类) = 684.
     recipe_id=next(rid for rid,row in hs.xml_rows('exchange.xml').items()
-                   if row.get('群組')=='2417' and row.get('材料1')=='85007')
+                   if row.get('群組')=='685' and row.get('材料1')=='85007')
     app.Servidor.__new__(app.Servidor).manejar(
         s,0x160,None,None,'test',struct.pack('<II',recipe_id,1))
     assert total(s,85007)==0 and total(s,85008)==1
 
 
-def test_daily_clerk_blue_stall_card_exchange_then_native_use(world):
+def test_daily_clerk_exchange_then_blue_stall_card_use(world):
     import inventario
-    s=world.player(items={20:22251});s.cantidades[20]=60;world.save(s)
+    # A) Canje real del Daily Clerk con una receta VIVA del grupo 347
+    #    (2026-11-23: el cliente CN actual cambio las recetas del grupo; la
+    #    摆攤藍卡 ya no se entrega aqui, asi que se prueba el flujo de canje
+    #    con 甜蜜娃娃兑换券 -> 布偶装扮).
+    s=world.player(items={20:48730});s.cantidades[20]=1;world.save(s)
     s.personaje.stage=41;s.personaje.tile_x,s.personaje.tile_y=161,93
     click(s,71410004);answer(s,1);answer(s,5)
     assert s._lyceum_exchange==347
-    app.Servidor.__new__(app.Servidor).manejar(s,0x160,None,None,'test',struct.pack('<II',13723,1))
-    assert not total(s,22251) and total(s,15715)==1
-    slot=next(k for k,v in s.inventario.items() if v==15715)
-    use(s,slot)
-    assert s.inventario=={166:15718} and inventario.limite_ranuras_puesto(s.inventario)==35
-    data=stored(world,s)
+    app.Servidor.__new__(app.Servidor).manejar(s,0x160,None,None,'test',struct.pack('<II',18124,1))
+    assert not total(s,48730) and total(s,48736)==1
+    assert stored(world,s)['inventario']=={str(k):v for k,v in s.inventario.items()}
+    # B) La 摆攤藍卡 sigue abriendo el puesto: se prueba con el objeto directo.
+    t=world.player(items={20:15715})
+    use(t,20)
+    assert t.inventario=={166:15718} and inventario.limite_ranuras_puesto(t.inventario)==35
+    data=stored(world,t)
     assert data['inventario']=={'166':15718} and data['expiracion_puesto']==0
     assert data['custom_field']=='preserve me'
 
@@ -170,42 +190,50 @@ def test_original_fixed_bag_with_bag_in_its_name_is_not_random(world):
     assert all(total(s,item)==2 for item in range(82006,82012))
 
 
-def test_native_gear_menu_exposes_latest_280_exchange(world):
-    s=world.player(items={20:82012});s.personaje.stage=41
+def test_native_gear_menu_exposes_cn_box_exchange(world):
+    # 2026-11-23: menu oficial CN del 产包兑换员 (raiz 511139, captura del
+    # mundo_014731): 我要兑换 -> 欢庆新生 -> 装备与装扮礼盒 = grupo 400.
+    s=world.player(items={20:52192});s.cantidades[20]=2;world.save(s)
+    s.personaje.stage=41
     s.personaje.tile_x,s.personaje.tile_y=170,93
     click(s,406)
     assert mid(s)==505825
-    answer(s,2)
-    answer(s,0)
-    assert s._lyceum_exchange==615 and struct.pack('<HI',0x151,615) in s.packets
-    app.Servidor.__new__(app.Servidor).manejar(s,0x160,None,None,'test',struct.pack('<II',22100,1))
-    assert not total(s,82012) and total(s,79396)==total(s,79413)==1
-    assert rm.canjear(s,22100,1) and total(s,79396)==1
+    answer(s,0)                     # 我要兑换
+    assert [mid for mid,_ in s.dlg_mapa['opciones']]==[511139,517277,5366,5368]
+    answer(s,0)                     # 欢庆新生 - 天使突破礼盒
+    assert [mid for mid,_ in s.dlg_mapa['opciones']]==[510044,509143,509144,5020]
+    answer(s,0)                     # 装备与装扮礼盒
+    assert s._lyceum_exchange==400 and struct.pack('<HI',0x151,400) in s.packets
+    app.Servidor.__new__(app.Servidor).manejar(s,0x160,None,None,'test',struct.pack('<II',20849,1))
+    assert total(s,52192)==1 and total(s,52225)==1
+    assert rm.canjear(s,20849,1) and total(s,52225)==2
 
 
 def test_latest_fashion_menu_and_exchange_require_nearby_npc(world):
-    s=world.player(items={20:82664});s.personaje.stage=41
+    # 2026/11/22: arbol desde spmsg.xml, pagina 1 = 湛蓝祭典(715)+魅影舞者(716).
+    s=world.player(items={20:84004});s.personaje.stage=41
     s.personaje.tile_x,s.personaje.tile_y=158,91
     click(s,71410003);assert mid(s)==504816
     answer(s,0)
-    assert s._lyceum_exchange==622 and struct.pack('<HI',0x151,622) in s.packets
+    assert s._lyceum_exchange==715 and struct.pack('<HI',0x151,715) in s.packets
     s.personaje.tile_x=200
-    assert rm.canjear(s,22490,1) and total(s,82664)==1
+    assert rm.canjear(s,34948,1) and total(s,84004)==1
     s.personaje.tile_x=158
-    assert rm.canjear(s,22490,1) and total(s,82662)==1 and not total(s,82664)
-    slot=next(k for k,v in s.inventario.items() if v==82662)
-    use(s,slot)
-    assert all(total(s,i)==1 for i in (82666,82667,82668,82669,82674,82675))
+    assert rm.canjear(s,34948,1) and total(s,83989)==1 and not total(s,84004)
 
 
 def test_latest_gear_full_backpack_never_consumes_voucher(world,monkeypatch):
-    s=world.player(items={20:82012});s.personaje.stage=41
+    # Bolsa llena: el material sobra una unidad (la casilla sigue ocupada) y no
+    # hay hueco para el premio -> se rechaza entero, sin consumir nada.
+    s=world.player(items={20:52192});s.cantidades[20]=2;s.personaje.stage=41
     s.personaje.tile_x,s.personaje.tile_y=170,93
-    click(s,406);answer(s,2);answer(s,0)
+    click(s,406);answer(s,0);answer(s,0);answer(s,0)
+    assert s._lyceum_exchange==400
     monkeypatch.setattr(app,'_tope_bolsa',lambda bag:20)
     before=copy.deepcopy(stored(world,s))
-    assert rm.canjear(s,22098,1)
-    assert stored(world,s)==before and s.inventario=={20:82012}
+    assert rm.canjear(s,20849,1)
+    assert stored(world,s)==before and s.inventario=={20:52192}
+    assert s.cantidades[20]==2
 
 
 def test_atomic_reward_stacking_splits_at_999_without_metadata_loss(world):
@@ -231,23 +259,29 @@ def test_actual_newbie_boosts_are_reusable_apply_rates_and_expire(world,monkeypa
     assert all(v['fin']==world.now[0]+1800 for v in s.personaje.buffs.values())
 
 
-def test_newbie_mall_purchase_cabinet_claim_and_open_are_persisted(world):
+def test_mall_purchase_cabinet_claim_are_persisted(world):
     s=world.player()
-    product=next(r for r in mall.disponibles() if r['item']==81972)
-    assert product['price']==399 and product['quantity']==1
+    product=next(r for r in mall.disponibles() if r['item']==2020)
+    assert product['price']==3 and product['quantity']==1
     ident,target=mall.comprar(s,product['id'])
-    assert target==s.usuario and mall.saldo(s.usuario)==999601
+    assert target==s.usuario and mall.saldo(s.usuario)==999997
     mall.retirar(s,ident)
-    use(s,next(k for k,v in s.inventario.items() if v==81972))
-    assert total(s,71987)==total(s,71988)==1
+    assert 2020 in s.inventario.values()
     assert set(map(int,stored(world,s)['inventario'].values()))==set(s.inventario.values())
 
 
-def test_recent_catalog_has_final_official_items_with_local_price_provenance():
-    rows={r['item']:r for r in mall.disponibles()}
-    assert {81972,82270,82408,82660}<=rows.keys()
-    assert all(rows[i]['price']==399 and rows[i]['price_source'].startswith('local')
-               for i in (81972,82270,82408,82660))
+def test_recent_catalog_serves_the_official_capture_with_provenance():
+    rows={r['id']:r for r in mall.disponibles()}
+    # 2026/11/22 抓包：目录=官方实时目录，全部行带抓包来源。旧目录的补充商品
+    # （金牛座职业福袋 80489..80495、新手礼盒 81972）不再上架——官方有自己的
+    # 福袋（64901..），81972 的开盒行为仍按背包道具保留；旧目录备份在
+    # data/backups/item_mall.pre-captura-cn-*.json。注意同一个道具可以对应
+    # 多个商品行（如速行卷轴 1 个 3 AG 和 10 个 30 AG），锚点按商品 id 查。
+    assert all(r['price_source']=='captura CN 2026-11-22' for r in rows.values())
+    assert (rows[1]['item'],rows[1]['price'],rows[1]['category'])==(29,300,11)
+    assert (rows[52]['item'],rows[52]['price'],rows[52]['category'])==(2020,3,13)
+    assert not {r['item'] for r in rows.values()} & {81972,80489,80490,80491,80492,80493,80494,80495}
+    assert not {r['item'] for r in rows.values()} & {82270,82408,82660,12876,12877}
 
 
 def test_lyceum_has_astral_party_chatbubble_and_fashionable_npcs(world):

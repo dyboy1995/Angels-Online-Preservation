@@ -66,22 +66,17 @@ def test_every_native_category_opens_by_actual_npc_click(world,group):
     assert any(r.get('群組')==str(group) for r in hs.xml_rows('exchange.xml').values())
 
 
-def test_new_npc_is_spawned_once_and_original_services_are_preserved(world):
+def test_tw_fortunia_keeps_its_data_but_the_city_spawns_the_cn_layout(world):
+    # El oficial CN 8.6.5.7 solo trae UN 扭蛋兑换专员 (el 401 de lyceum.json),
+    # asi que el clon TW ya no se spawnea; su arbol sigue en datos() para los
+    # canjes por si se restaura (basta quitarlo del descarte de poblar).
     spawns=login.poblar(41)
-    for entity in (NPC['entity_id'],401,404):
+    assert sum(pk[:2]==b'\x08\0' and struct.unpack_from('<I',pk,2)[0]==NPC['entity_id'] for pk in spawns)==0
+    for entity in (401,404):
         assert sum(pk[:2]==b'\x08\0' and struct.unpack_from('<I',pk,2)[0]==entity for pk in spawns)==1
+    assert any(n['nombre']=='TW Fortunia' for n in rm.datos()['npcs'])
     texts=dialogos._cargar_msg_dict()
     for key,value in CONFIG['messages'].items():assert texts[int(key)]==value and value.isascii()
-
-
-def test_tw_fortunia_has_same_facing_height_and_y_as_original(world):
-    spawns=login.poblar(41)
-    def body(entity):
-        return next(pk[2:] for pk in spawns if pk[:2]==b'\x08\0' and struct.unpack_from('<I',pk,2)[0]==entity)
-    normal,clone=body(401),body(NPC['entity_id'])
-    assert normal[12:16]==clone[12:16]
-    assert normal[32:]==clone[32:]
-    assert clone[33]==5 and clone[48:50]==bytes.fromhex('800c')
 
 
 @pytest.mark.parametrize('source_id,reward,material',[(34639,68614,20228),(34640,68654,20229),

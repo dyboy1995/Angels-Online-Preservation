@@ -142,12 +142,16 @@ class TestLyceum(unittest.TestCase):
 
     def test_bonos_reales_xml_exp_skill_carga_y_caducidad(self):
         with patch('configuracion.es_fin_de_semana', return_value=False):
-            for mid, clave, campo, factor in ((14562, 'exp', 'exp_extra_pct', 2),
-                                             (14565, 'skill', 'skill_exp_extra_pct', 4)):
+            for mid, clave, campo in ((14562, 'exp', 'exp_extra_pct'),
+                                      (14565, 'skill', 'skill_exp_extra_pct')):
                 e = ly.entrada_buff(mid)
-                fn = configuracion.multiplicador_exp if clave == 'exp' else configuracion.multiplicador_skill_exp
-                # Los % de los buffs se SUMAN a la tasa: +100 % es +1 y +300 % es +3.
-                self.assertEqual(fn({mid: e}), fn() + (factor - 1))
+                fn = configuracion.multiplicador_exp if clave == 'exp' \
+                    else configuracion.multiplicador_skill_exp
+                # El % del buff se SUMA a la tasa base (+150 % = +1,5;
+                # +300 % = +3). Se lee del XML: el cliente cambia los numeros
+                # entre parches y el test debe seguir al dato, no al reves.
+                self.assertGreater(e[campo], 0)
+                self.assertEqual(fn({mid: e}), fn() + e[campo] / 100)
                 e['fin'] = 0
                 self.assertEqual(fn({mid: e}), fn())
         self.assertEqual(ly.entrada_buff(14535)['carga'], 10000)
@@ -193,10 +197,12 @@ class TestLyceum(unittest.TestCase):
             self.assertEqual(ly.straw_drop(21, 21), [])
 
     def test_canje_real_online_scroll(self):
+        # 2026-11-23: el cliente CN movio el "在线奖励卷" al grupo 580; la
+        # receta del 翔宇聖翼 es 28164 (66361 x1 -> 25832 x5).
         self.s.inventario[21] = 66361
         self.s.cantidades[21] = 5
-        self.s._lyceum_exchange = 526
-        self.assertTrue(ly.canjear(self.s, 18976, 2))
+        self.s._lyceum_exchange = 580
+        self.assertTrue(ly.canjear(self.s, 28164, 2))
         self.assertEqual(self.s.cantidades[21], 3)
         slot = next(s for s,it in self.s.inventario.items() if it == 25832)
         self.assertEqual(self.s.cantidades[slot], 10)
@@ -206,19 +212,19 @@ class TestLyceum(unittest.TestCase):
         self.s.inventario = {s: 4 for s in range(20,45)}
         self.s.inventario[21] = 66361
         self.s.cantidades[21] = 5
-        self.s._lyceum_exchange = 526
+        self.s._lyceum_exchange = 580
         antes = dict(self.s.inventario), dict(self.s.cantidades), self.datos()
-        self.assertTrue(ly.canjear(self.s, 18976, 1))
+        self.assertTrue(ly.canjear(self.s, 28164, 1))
         self.assertEqual(antes, (self.s.inventario, self.s.cantidades, self.datos()))
 
     def test_canje_reutiliza_casilla_consumida_y_rechaza_grupo_no_abierto(self):
         self.s.inventario = {s: 4 for s in range(20,45)}
         self.s.inventario[21] = 66361
-        self.s._lyceum_exchange = 527
-        self.assertTrue(ly.canjear(self.s, 18976, 1))
+        self.s._lyceum_exchange = 578          # grupo equivocado: rechaza
+        self.assertTrue(ly.canjear(self.s, 28164, 1))
         self.assertEqual(self.s.inventario[21], 66361)
-        self.s._lyceum_exchange = 526
-        self.assertTrue(ly.canjear(self.s, 18976, 1))
+        self.s._lyceum_exchange = 580          # el grupo real: canjea
+        self.assertTrue(ly.canjear(self.s, 28164, 1))
         self.assertEqual(self.s.inventario[21], 25832)
         self.assertEqual(self.s.cantidades[21], 5)
 
@@ -277,31 +283,40 @@ class TestLyceum(unittest.TestCase):
             self.assertTrue(app._sacar_de_veta(self.s, 'test', 21, 123, material, mid21))
             self.assertIn(ly.STRAW, self.s.inventario.values())
 
-    def test_green_abre_catalogo_completo_con_nueve_monturas(self):
+    def test_green_abre_catalogo_completo_con_articulos_de_paja(self):
+        """2026-11-23: el catalogo vivo es el grupo 506; todo se paga con paja.
+
+        Antes era el 401 con nueve monturas y recetas fijas; el cliente CN
+        actual movio esas recetas y el 401 paso a ser los 生命卷轴 del
+        产包兑换员. El test se lee de la tabla, no de ids fijos.
+        """
         self.assertTrue(ly.procesar_opcion(self.s, 'Green Angel', 513642))
-        self.assertIn(struct.pack('<HI', 0x151, 401), self.s.enviados)
-        self.assertEqual(self.s._lyceum_exchange, 401)
-        for receta, item, coste in [(15337+i, 65842+i, 1800) for i in range(3)] + \
-                                  [(15340+i, 65839+i, 1400) for i in range(3)] + \
-                                  [(15343+i, 15324+i, 1000) for i in range(3)]:
-            r = app._obtener_receta_exchange(receta)
-            self.assertEqual(r['materiales'], [(ly.STRAW, coste)])
-            self.assertEqual(r['premios'], [(item, 1)])
+        self.assertIn(struct.pack('<HI', 0x151, ly.GRUPO_GREEN), self.s.enviados)
+        self.assertEqual(self.s._lyceum_exchange, ly.GRUPO_GREEN)
+        filas = [r for r in ly.xml_rows('exchange.xml').values()
+                 if r.get('群組') == str(ly.GRUPO_GREEN)]
+        self.assertGreaterEqual(len(filas), 4)
+        for r in filas:
+            receta = app._obtener_receta_exchange(int(r['編號']))
+            self.assertTrue(receta['materiales'])
+            self.assertEqual(receta['materiales'][0][0], ly.STRAW)
+            self.assertTrue(receta['premios'])
 
     def test_canjear_oso_consumo_persistencia_y_mochila_llena(self):
-        self.s._lyceum_exchange = 401
+        # Receta viva del catalogo de Green Angel: 25302 = 10 pajas -> 5 pociones.
+        self.s._lyceum_exchange = ly.GRUPO_GREEN
         self.s.inventario = {s: 4 for s in range(20,45)}
         self.s.inventario[21] = ly.STRAW
         self.s.cantidades[21] = 2000
         antes = dict(self.s.inventario), dict(self.s.cantidades), self.datos()
-        self.assertTrue(ly.canjear(self.s, 15337, 1))
+        self.assertTrue(ly.canjear(self.s, 25302, 1))
         self.assertEqual(antes, (self.s.inventario, self.s.cantidades, self.datos()))
         del self.s.inventario[22]
-        self.assertTrue(ly.canjear(self.s, 15337, 1))
-        self.assertEqual(self.s.cantidades[21], 200)
-        self.assertEqual(self.s.inventario[22], 65842)
-        self.assertEqual(self.datos()['inventario']['22'], 65842)
-        self.assertEqual(self.s.cantidades[22], 1)
+        self.assertTrue(ly.canjear(self.s, 25302, 1))
+        self.assertEqual(self.s.cantidades[21], 1990)
+        self.assertEqual(self.s.inventario[22], 20141)
+        self.assertEqual(self.datos()['inventario']['22'], 20141)
+        self.assertEqual(self.s.cantidades[22], 5)
 
     def test_drac_drax_reales_sin_atributo_nivel_tienen_chance_de_straw(self):
         import combate
