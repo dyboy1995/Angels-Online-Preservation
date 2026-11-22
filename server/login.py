@@ -73,6 +73,12 @@ class Personaje:
     exp: int = 0
     banco: dict = field(default_factory=dict)
     banco_oro: int = 0
+    # Alquiler de los 24 cofres del banco personal (Client "Rent"): the keys
+    # are the index of the chest 0..23; the value is {"clave": item id of the
+    # key consumed, "expira": unix epoch or None if it is permanent}. The
+    # client consults them via the account-data records that travel in the
+    # 0x001B/0x004E (game.isbankrent, client 0x58b530).
+    banco_alquileres: dict = field(default_factory=dict)
     # Creditos de rango, los que la ficha muestra como "Credit:". Suben con
     # las quests y con los objetos de investitem.xml, que dan de cinco en
     # cinco los mas baratos.
@@ -463,6 +469,24 @@ PLAYGROUND_MONSTERS = {
 }
 
 
+def _nombre_xml_visible(tabla, npc_type, fallback):
+    """Nombre chino de la tabla del cliente, conservando nombres propios."""
+    texto = str(fallback or '')
+    if any(ord(ch) > 127 for ch in texto):
+        return texto
+    try:
+        import localizacion
+        if not localizacion.activa():
+            return texto
+        import house_services
+        fila = house_services.xml_rows(tabla).get(int(npc_type))
+        if fila and fila.get('名稱'):
+            return fila['名稱']
+    except Exception:
+        pass
+    return texto
+
+
 def _monster_spawn(entity_id, npc_type, nombre, tile, sprite=0):
     """Arma un NPC_SPAWN (0x0008) de un monstruo.
 
@@ -473,7 +497,9 @@ def _monster_spawn(entity_id, npc_type, nombre, tile, sprite=0):
     """
     b = bytearray(63)
     struct.pack_into('<IIII', b, 0, entity_id, 0, tile[0], tile[1])
-    n = str(nombre).encode('ascii', 'replace')[:16]
+    import localizacion
+    nombre = _nombre_xml_visible('monster.xml', npc_type, nombre)
+    n = localizacion.codificar(nombre, limite=16)
     b[16:16 + len(n)] = n
     SPRITES = {19: 42107, 7: 42041, 1: 42055, 2: 42056, 3: 42057, 4: 42058, 224: 42107}
     sprite_id = sprite or SPRITES.get(npc_type) or sprite_de(npc_type, 42107)
@@ -502,7 +528,9 @@ def spawn_invocacion(entity_id: int, npc_type: int, nombre: str, tile, sprite: i
     """
     b = bytearray(64)
     struct.pack_into('<IIII', b, 0, entity_id, 0, tile[0], tile[1])
-    n = str(nombre).encode('ascii', 'replace')[:16]
+    import localizacion
+    nombre = _nombre_xml_visible('monster.xml', npc_type, nombre)
+    n = localizacion.codificar(nombre, limite=16)
     b[16:16 + len(n)] = n
     b[32] = 0
     b[33] = 0
@@ -612,7 +640,8 @@ def objeto_nombrado(r):
     struct.pack_into('<I', b, 0, int(r['entity_id']))
     struct.pack_into('<I', b, 4, int(r.get('estado', r.get('capa', 0))))
     struct.pack_into('<II', b, 8, int(px[0]), int(px[1]))
-    n = str(nombre).encode('ascii', 'replace')[:16]
+    import localizacion
+    n = localizacion.codificar(nombre, limite=16)
     b[16:16 + len(n)] = n
     b[32] = int(r.get('marca_nombre', r.get('marca', 0))) & 0xFF
     b[33] = int(r.get('orient', 6)) & 0xFF
@@ -673,16 +702,14 @@ def sprite_de(npc_type: int, por_defecto: int = 40001) -> int:
             except Exception:
                 pass
         if not _SPRITES_NPC:
-            for raiz in (pathlib.Path(__file__).parent.parent / 'extracted_paks', pathlib.Path('G:/extracted_paks')):
-                for pak in ('update26', 'UPDATE18', 'data1'):
-                    f = raiz / pak / 'setting' / 'eng' / 'npc.xml'
-                    if not f.exists():
-                        continue
-                    for m in _re.finditer(r'<npc 編號="(\d+)" 圖號="(\d+)"',
-                                          f.read_text(encoding='utf-8', errors='replace')):
-                        _SPRITES_NPC.setdefault(int(m.group(1)), int(m.group(2)))
-                    if _SPRITES_NPC:
-                        break
+            try:
+                import house_services
+                for ident, row in house_services.xml_rows('npc.xml').items():
+                    sprite = str(row.get('圖號') or '').strip()
+                    if sprite.isdigit():
+                        _SPRITES_NPC.setdefault(int(ident), int(sprite))
+            except Exception:
+                pass
     return _SPRITES_NPC.get(npc_type, por_defecto)
 
 
@@ -720,7 +747,8 @@ def _totem_spawn(entity_id: int, npc_type: int, nombre: str, tile: tuple) -> byt
     """Arma un NPC_SPAWN (0x0008) identico al de lyceum.json para los totems de faccion."""
     b = bytearray(63)
     struct.pack_into('<IIII', b, 0, entity_id, 0, tile[0], tile[1])
-    n = str(nombre).encode('ascii', 'replace')[:16]
+    import localizacion
+    n = localizacion.codificar(nombre, limite=16)
     b[16:16 + len(n)] = n
     b[33] = 0x06
     struct.pack_into('<H', b, 34, 60241)
@@ -748,7 +776,9 @@ def _npc_spawn(entity_id, npc_type, nombre, tile, sprite=0, klass=200,
     # mapa de escena. Mandabamos 1 para todo, asi que los totems tenian el
     # cartel pegado encima.
     struct.pack_into('<IIII', b, 0, entity_id, visible, tile[0], tile[1])
-    n = str(nombre).encode('ascii', 'replace')[:16]
+    import localizacion
+    nombre = _nombre_xml_visible('npc.xml', npc_type, nombre)
+    n = localizacion.codificar(nombre, limite=16)
     b[16:16 + len(n)] = n
     if not sprite:
         sprite = 40001
@@ -1458,7 +1488,8 @@ def _ficha(p, base):
         # El offset en a3 es 3937. Dado que 'resto' empieza en 718: 3937 - 718 = 3219.
         r[3219] = 1
         d['resto'] = bytes(r)
-    nom = p.nombre.encode('ascii', 'replace')[:33]
+    import localizacion as _loc_ficha
+    nom = _loc_ficha.codificar(p.nombre, limite=33)
     d['name_raw'] = nom + b'\x00' * (34 - len(nom))
     import combate as _cb_ficha
     p.exp = max(int(p.exp or 0), _cb_ficha.exp_para_nivel(p.nivel))

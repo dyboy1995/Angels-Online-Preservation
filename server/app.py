@@ -1129,7 +1129,9 @@ def _paquete_vista_puesto(vendedor) -> bytes:
     puesto = getattr(vendedor, 'puesto', None) or {}
     p_vend = getattr(vendedor, 'personaje', None)
     nombre = getattr(p_vend, 'nombre', '') or 'Stall'
-    nom_b = nombre.encode('latin-1', 'replace')[:16].ljust(17, b'\x00')
+    import localizacion as _loc_puesto
+    nom_b = _loc_puesto.codificar(
+        nombre, limite=16, legacy='latin-1').ljust(17, b'\x00')
     bolsa = getattr(vendedor, 'inventario', {}) or {}
 
     ventas_limpias = []
@@ -1219,6 +1221,15 @@ def _nombre_item(item_id: int) -> str:
         return f'Item{item_id}'
 
 
+def _nombre_item_en(item_id: int) -> str:
+    """Nombre canonico para reglas internas, nunca el texto localizado."""
+    try:
+        import misiones as _mis_nom
+        return _mis_nom.nombre_item_en(int(item_id))
+    except Exception:
+        return f'Item{item_id}'
+
+
 # ---------------------------------------------------------------------------
 # Comando de GM para dar objetos
 # ---------------------------------------------------------------------------
@@ -1230,7 +1241,7 @@ def _nombre_item(item_id: int) -> str:
 
 def _item_existe(item_id: int) -> bool:
     """Si ese id existe en alguna de las tablas de items del cliente."""
-    if int(item_id) == 83266:
+    if int(item_id) == int(getattr(__import__('configuracion'), 'ITEM_MEDALLA_RANGO', 89992)):
         return True
     import sqlite3
     import inventario as _iv
@@ -2404,7 +2415,7 @@ def _usar_mejora(ses, addr, ranura, objetivo) -> bool:
         import mascotas as _ms_app
         f_pet = _pet_ficha(ses, objetivo)
         if f_pet:
-            nom_it_l = (_nombre_item(item) or '').lower()
+            nom_it_l = (_nombre_item_en(item) or '').lower()
             if 'star-up' in nom_it_l or 'star up' in nom_it_l or item in (5902, 5903, 3379):
                 incremento = 10 if ('card' in nom_it_l or item in (5902, 5903)) else 1
                 nueva_st = _ms_app.subir_estrella(f_pet, incremento)
@@ -3105,12 +3116,19 @@ def _procesar_muerte_monstruo(ses, m, yo, addr, espera=0.0):
 
     if ses.personaje:
         import misiones as _mis_muerte
-        _mis_muerte.registrar_baja_monstruo(ses, m.npc_type, getattr(m, 'nombre', None), en_combate_real=True)
+        _mis_muerte.registrar_baja_monstruo(
+            ses, m.npc_type, getattr(m, 'nombre_regla', getattr(m, 'nombre', None)),
+            en_combate_real=True,
+        )
         # La baja cuenta para las misiones de todo el grupo que este en la sala.
         for _s_gb in _grupo_en_sala(ses):
             if _s_gb is not ses:
                 try:
-                    _mis_muerte.registrar_baja_monstruo(_s_gb, m.npc_type, getattr(m, 'nombre', None), en_combate_real=True)
+                    _mis_muerte.registrar_baja_monstruo(
+                        _s_gb, m.npc_type,
+                        getattr(m, 'nombre_regla', getattr(m, 'nombre', None)),
+                        en_combate_real=True,
+                    )
                     _s_gb.volcar()
                 except Exception:
                     log.exception('baja de mision de un companero')
@@ -3421,14 +3439,16 @@ def _procesar_muerte_monstruo(ses, m, yo, addr, espera=0.0):
 
         salida_combate.append(_cl.aviso(f'{oro} Gold', tipo=0, msg_id=_cl.MSG_ITEM))
 
-        drops = (_cb.botin_items(m.npc_type, nombre=getattr(m, 'nombre', ''), nivel=getattr(m, 'nivel', 0),buffs=getattr(ses.personaje,'buffs',None))
+        drops = (_cb.botin_items(m.npc_type, nombre=getattr(m, 'nombre_regla', getattr(m, 'nombre', '')), nivel=getattr(m, 'nivel', 0),buffs=getattr(ses.personaje,'buffs',None))
                  if con_botin else [])
         if con_botin:
             import lyceum_services as _ly_drop
             drops = list(drops) + _ly_drop.straw_drop_monstruo(ses.personaje.stage, m)
         if ses.personaje:
             import misiones as _mis_drop
-            drops_mis = _mis_drop.verificar_botin_mision(ses, m.npc_type, getattr(m, 'nombre', ''))
+            drops_mis = _mis_drop.verificar_botin_mision(
+                ses, m.npc_type, getattr(m, 'nombre_regla', getattr(m, 'nombre', '')),
+            )
             if drops_mis:
                 drops = list(drops) + list(drops_mis)
         bolsa = getattr(ses, 'inventario', {})
@@ -4183,7 +4203,99 @@ def _paquete_banco_personal(ses):
             _guardado.append((int(r), int(v[0]), int(v[1]) if len(v) > 1 else 1))
         else:
             _guardado.append((int(r), int(v), 1))
-    return _inv.almacen(p.char_id, _guardado, p.entity_id, mejoras=p.mejoras)
+    _extra = _inv.registros_alquiler_banco(p.char_id, getattr(p, 'banco_alquileres', None) or {})
+    return _inv.almacen(p.char_id, _guardado, p.entity_id, mejoras=p.mejoras, extra=_extra)
+
+
+# Alquiler de cofres del banco personal ("Rent", cliente CN):
+# el periodo lo manda el dialogo (0=1 dia, 1=7 dias, 2=30 dias, 3=permanente)
+# y la LLAVE que se consume la fija el propio cliente:
+#   - 0x5d4050 (es_clave, arg 1)   -> 1999 (0x7cf)  y 79744 (0x13780): 1 dia
+#   - 0x58b000 (hasbankkey, arg 1) -> 2000 (0x7d0)  y 19243 (0x4b2b): 7 dias
+#   - 0x5d4050 (arg 0x1e)          -> 2001 (0x7d1)  y 79743 (0x1377f): 30 dias
+#   - 0x5d4050 (arg 0)             -> 2734 (0xaae) y 79742 (0x1377e): permanente
+#     (y para los cofres 7..24 el titulo tambien acepta 35771..35788)
+LLAVES_ALQUILER_BANCO = {
+    0: (1999, 79744),
+    1: (2000, 19243),
+    2: (2001, 79743),
+    3: (2734, 79742, 35771),
+}
+DIAS_ALQUILER_BANCO = {0: 1, 1: 7, 2: 30}
+
+
+def _alquiler_vigente(alq, ahora=None):
+    """True si el registro de alquiler sigue en pie."""
+    import time as _t_alq
+    if not isinstance(alq, dict):
+        return False
+    expira = alq.get('expira')
+    if not expira:
+        return True
+    return float(expira) > (_t_alq.time() if ahora is None else ahora)
+
+
+def _alquilar_banco(ses, addr, cofre: int, periodo: int) -> bool:
+    """C2S 0x002F [0x17][LE32 cofre][LE32 periodo]: alquilar un cofre.
+
+    REA: game.sendrentbank (cliente 0x613700) es el UNICO emisor de C2S 0x2F
+    de todo el cliente CN; los arrastres del banco viajan con contenedor 14
+    (0x0e) medido en las grabaciones de sesion, y 16/17 son los clicks
+    derechos. El paquete mide SIEMPRE 9 bytes de cuerpo.
+
+    El cliente pinta el cofre alquilado a partir del REGISTRO de cuenta que
+    llega por 0x001B/0x004E (isbankrent), no de una respuesta al alquiler:
+    basta con meter el registro en el array de cuenta.
+
+    Devuelve True si el paquete era un alquiler atendido; False cuando la
+    forma no cuadra del todo y conviene dejarlo caer al camino del arrastre
+    (sin llave o con rangos imposibles no se puede descartar que sea un
+    arrastre de cofre alquilado de otra build).
+    """
+    import inventario as _inv_alq
+    import time as _t_alq
+    p = ses.personaje
+    if not (0 <= int(cofre) < 24) or int(periodo) not in LLAVES_ALQUILER_BANCO:
+        log.warning('[%s] alquiler banco: forma no valida, se trata como arrastre '
+                    'cofre=%s periodo=%s', addr, cofre, periodo)
+        return False
+    alqs = getattr(p, 'banco_alquileres', None)
+    if alqs is None:
+        alqs = p.banco_alquileres = {}
+    ahora = _t_alq.time()
+    if _alquiler_vigente(alqs.get(int(cofre)), ahora):
+        ses.enviar(clases_aviso('That bank chest is already rented.'))
+        return True
+    bolsa = getattr(ses, 'inventario', {})
+    slot_clave = None
+    clave = None
+    for candidata in LLAVES_ALQUILER_BANCO[int(periodo)]:
+        slot_clave = next((r for r in range(20, _tope_bolsa(bolsa) + 1)
+                           if int(bolsa.get(r, 0)) == candidata), None)
+        if slot_clave is not None:
+            clave = candidata
+            break
+    if slot_clave is None:
+        log.info('[%s] alquiler banco: sin llave para el periodo %d (cofre %d); '
+                 'se deja caer al camino del arrastre', addr, periodo, cofre)
+        return False
+    _sacar(ses, slot_clave, 1)
+    expira = ahora + DIAS_ALQUILER_BANCO[int(periodo)] * 86400 if int(periodo) in DIAS_ALQUILER_BANCO else None
+    alqs[int(cofre)] = {'clave': int(clave), 'expira': expira}
+    if getattr(ses, 'usuario', None):
+        _guardar_bolsa(ses, p.char_id)
+        # al final: los guardados parciales de la bolsa no tocan esta clave,
+        # pero asi un guardado de inventario de tipo "reemplazo" tampoco la
+        # borra.
+        cuentas.guardar_banco_alquileres(ses.usuario, p.char_id, alqs)
+    registro = _inv_alq.registro_alquiler_banco(p.char_id, int(cofre), int(clave), int(expira or 0))
+    ses.enviar(*_refrescar(ses, [slot_clave]), _stats_ses(ses),
+               struct.pack('<HI', 0x001B, 1) + registro)
+    ses.enviar(clases_aviso('The bank chest rental succeeded.'))
+    log.info('[%s] alquiler banco: cofre %d periodo %d con llave %d%s',
+             addr, cofre, periodo, clave,
+             '' if expira else ' (permanente)')
+    return True
 
 
 def _portal_por_evento(ses, addr, por):
@@ -6800,13 +6912,10 @@ def _decir(eid, nombre, texto, *, sistema=False):
     Magic Kichen Path ("Too hot!", 64958) llega justo asi, como 0x0017 con la
     entidad y el nombre del propio jugador.
     """
-    if sistema:
-        import localizacion
-        n = localizacion.codificar(nombre or '', limite=16, legacy='latin-1')
-        mensaje = localizacion.codificar(localizacion.traducir(texto or ''), limite=200, legacy='latin-1')
-    else:
-        n = (nombre or '').encode('latin-1', 'replace')[:16]
-        mensaje = (texto or '').encode('latin-1', 'replace')[:200]
+    import localizacion
+    n = localizacion.codificar(nombre or '', limite=16, legacy='latin-1')
+    cuerpo = localizacion.traducir(texto or '') if sistema else (texto or '')
+    mensaje = localizacion.codificar(cuerpo, limite=200, legacy='latin-1')
     return (struct.pack('<HI', 0x0017, int(eid)) + n + bytes(17 - len(n))
             + mensaje + b'\x00')
 
@@ -6857,18 +6966,17 @@ _STRINGS = None
 
 
 def _texto_string(sid):
-    """Un texto de setting/eng/string.xml por numero."""
+    """Un texto de la string.xml del idioma del cliente, por numero."""
     global _STRINGS
     if _STRINGS is None:
-        _STRINGS = {}
         try:
-            import re as _re_s
-            ruta = (pathlib.Path(__file__).parent.parent / 'extracted_paks' / 'update26'
-                    / 'setting' / 'eng' / 'string.xml')
-            for k, v in _re_s.findall(r'編號="(\d+)" 文字="([^"]*)"',
-                                       ruta.read_text(encoding='utf-8', errors='replace')):
-                _STRINGS[int(k)] = v
+            import house_services as _hs_s
+            _STRINGS = {
+                ident: fila.get('文字', '')
+                for ident, fila in _hs_s.xml_rows('string.xml').items()
+            }
         except Exception:
+            _STRINGS = {}
             log.debug('string.xml', exc_info=True)
     original = _STRINGS.get(int(sid), '')
     import localizacion
@@ -8096,7 +8204,9 @@ def _hechizo_v(mid):
     datos_magia de cada hechizo aprendido en cada revision de logros: 128 ms
     cada vez (perfil del 10/11/2026)."""
     import combate as _cb_c
-    return str(_cb_c.datos_magia(int(mid)).get('nombre') or '').endswith(' V')
+    datos = _cb_c.datos_magia(int(mid))
+    nombre = datos.get('nombre_en') or datos.get('nombre') or ''
+    return str(nombre).rstrip().endswith(' V')
 
 
 def _logros_ctx(ses):
@@ -8374,7 +8484,8 @@ def _usar_objeto_de_servicio(ses, addr, ranura, objetivo):
     formula, dato1, nombre = _datos_uso(item_id)
     if formula not in (2, 7, 13, 14):
         return False
-    permanente = 'permanent' in nombre.lower()
+    nombre_regla = (_nombre_item_en(item_id) or nombre).lower()
+    permanente = 'permanent' in nombre_regla
 
     def gastar():
         if not permanente:
@@ -8426,7 +8537,7 @@ def _usar_objeto_de_servicio(ses, addr, ranura, objetivo):
         log.info('[%s] %s abre la reparacion con %s', addr, p.nombre, nombre)
         return True
     # formula 14: banco
-    if dato1 == 1 or 'guild' in nombre.lower():
+    if dato1 == 1 or 'guild' in nombre_regla:
         import gremios as _grm_s
         g = _grm_s.obtener_gremio_de(p.char_id)
         if not g:
@@ -10862,22 +10973,28 @@ class Servidor:
             return  # Observation is read-only, including heals/buffs and public chat.
 
         if opcode == 0x0001 and getattr(ses, 'personaje', None) and cuerpo:
-            _battle_cmd = cuerpo.split(b'\x00',1)[0].decode('latin-1','replace').strip()
+            import localizacion as _loc_chat
+            _battle_cmd = _loc_chat.decodificar(
+                cuerpo.split(b'\x00', 1)[0]).strip()
             if _battle_cmd.lower().startswith('hbteam '):
                 __import__('holy_battlefield').chat_equipo(ses, _battle_cmd[7:])
                 return
 
         # Si el comando con barra no era de GM, pasarlo a procesar como comando de chat (/sb, /b, /trade, etc.)
         if opcode == 0x0001 and ses.rol == 'mundo' and getattr(ses, 'personaje', None) and cuerpo:
-            _txt_cmd = cuerpo.split(b'\x00', 1)[0].decode('latin-1', 'replace').strip()
+            import localizacion as _loc_chat
+            _txt_cmd = _loc_chat.decodificar(
+                cuerpo.split(b'\x00', 1)[0]).strip()
             if _txt_cmd:
                 self._procesar_chat_mundo(ses, '/' + _txt_cmd, addr)
             return
 
         # Canales de chat globales (0x0128: Public=2, Trade=10 con Broadcasting 2002; Super BC=11 con Super Broadcasting 2003/8658)
         if opcode == 0x0128 and ses.rol == 'mundo' and getattr(ses, 'personaje', None) and cuerpo:
+            import localizacion as _loc_chat
             canal = cuerpo[4] if len(cuerpo) > 4 else 0
-            txt = cuerpo[5:].split(b'\x00', 1)[0].decode('latin-1', 'replace').strip() if len(cuerpo) > 5 else ''
+            txt = _loc_chat.decodificar(
+                cuerpo[5:].split(b'\x00', 1)[0]).strip() if len(cuerpo) > 5 else ''
             if txt:
                 if canal in (11, 13, 15, 16):
                     portrait_sel = None
@@ -10917,13 +11034,16 @@ class Servidor:
         # Canales de grupo/liga/matrimonio (0x0126: Team=4, League=5, Marriage=14 — NO gastan Broadcasting)
         if opcode == 0x0126 and ses.rol == 'mundo' and getattr(ses, 'personaje', None) and cuerpo:
             import clases as _cl_priv
+            import localizacion as _loc_chat
             p = ses.personaje
             canal = cuerpo[4] if len(cuerpo) > 4 else 0
             txt = ''
             if len(cuerpo) > 9:
-                txt = cuerpo[9:].split(b'\x00', 1)[0].decode('latin-1', 'replace').strip()
+                txt = _loc_chat.decodificar(
+                    cuerpo[9:].split(b'\x00', 1)[0]).strip()
             if not txt and len(cuerpo) > 5:
-                txt = cuerpo[5:].split(b'\x00', 1)[0].decode('latin-1', 'replace').strip()
+                txt = _loc_chat.decodificar(
+                    cuerpo[5:].split(b'\x00', 1)[0]).strip()
             if txt:
                 if canal == _cl_priv.CANAL_EQUIPO:
                     import equipos as _eq_chat
@@ -10966,16 +11086,20 @@ class Servidor:
 
         # Canal Battle / Jabaly (0x0133 -> S2C 0x0139 — NO gasta Broadcasting)
         if opcode == 0x0133 and ses.rol == 'mundo' and getattr(ses, 'personaje', None) and cuerpo:
-            txt = cuerpo.split(b'\x00', 1)[0].decode('latin-1', 'replace').strip()
+            import localizacion as _loc_chat
+            txt = _loc_chat.decodificar(cuerpo.split(b'\x00', 1)[0]).strip()
             __import__('holy_battlefield').chat_equipo(ses, txt)
             return
 
         # Susurro privado / Whisper (0x0127 -> S2C 0x0127 — NO gasta Broadcasting)
         if opcode == 0x0127 and ses.rol == 'mundo' and getattr(ses, 'personaje', None) and len(cuerpo) > 23:
             import clases as _cl_wh
+            import localizacion as _loc_chat
             p = ses.personaje
-            receptor = cuerpo[4:21].split(b'\x00', 1)[0].decode('latin-1', 'replace').strip()
-            txt = cuerpo[23:].split(b'\x00', 1)[0].decode('latin-1', 'replace').strip()
+            receptor = _loc_chat.decodificar(
+                cuerpo[4:21].split(b'\x00', 1)[0]).strip()
+            txt = _loc_chat.decodificar(
+                cuerpo[23:].split(b'\x00', 1)[0]).strip()
             if receptor and txt:
                 dest_ses = next(
                     (s for s in list(self.mundos)
@@ -10997,7 +11121,9 @@ class Servidor:
 
         # EL CHAT. Lo que se escribe sin barra llega como c2s 0x000E: el texto y un NUL.
         if opcode == 0x000E and ses.rol == 'mundo' and getattr(ses, 'personaje', None) and cuerpo:
-            _txt_chat = cuerpo.split(b'\x00', 1)[0].decode('latin-1', 'replace').strip()
+            import localizacion as _loc_chat
+            _txt_chat = _loc_chat.decodificar(
+                cuerpo.split(b'\x00', 1)[0]).strip()
             if _txt_chat:
                 self._procesar_chat_mundo(ses, _txt_chat, addr)
             return
@@ -11493,7 +11619,7 @@ class Servidor:
                                                 es_mag = False
 
                                             dano_inv = targ.recibir(dano_base, es_magico=es_mag, mult=mult_inv)
-                                            anim_inv = _cb.anim_de_monstruo(inv.get('nombre', '')) or 832
+                                            anim_inv = _cb.anim_de_monstruo(inv.get('nombre_en', inv.get('nombre', ''))) or 832
                                             tipo_dmg = _cb.TIPO_DANO_CRITICO if es_crit else _cb.TIPO_DANO
                                             if getattr(targ, 'en_combate_con', None) is None:
                                                 targ.en_combate_con = yo
@@ -11749,7 +11875,7 @@ class Servidor:
                                                 dano_ch = max(5, m.pegar() - getattr(ch_targ, 'defensa', 0) // 2)
                                                 ch_targ.registrar_dano(min(ch_targ.hp, dano_ch), es_pet=False)
                                                 ch_targ.hp = max(0, ch_targ.hp - dano_ch)
-                                                anim_m = _cb.anim_de_monstruo(m.nombre)
+                                                anim_m = _cb.anim_de_monstruo(getattr(m, 'nombre_regla', m.nombre))
                                                 if ch_targ.hp <= 0:
                                                     ch_targ.hp = 0
                                                     m.charmed_objetivo = None
@@ -12064,7 +12190,7 @@ class Servidor:
                                                                               cast_time=_hz['cast_time'], es_magia=_hz['es_magia'],
                                                                               tile_x=targ_x, tile_y=targ_y))
                                             else:
-                                                ses.enviar(_cb.ataque(m.entity_id, targ_eid, _cb.anim_de_monstruo(m.nombre)))
+                                                ses.enviar(_cb.ataque(m.entity_id, targ_eid, _cb.anim_de_monstruo(getattr(m, 'nombre_regla', m.nombre))))
 
                                             # El hechizo de ESTE golpe viaja en el monstruo: _impacto corre
                                             # mas tarde y una variable del bucle ya seria la de otro bicho.
@@ -12760,7 +12886,9 @@ class Servidor:
         # cuentas montando un grupo de verdad; ver server/equipos.py.
         if opcode == 0x0017 and ses.rol == 'mundo' and cuerpo:
             import equipos as _eq
-            nombre = cuerpo.split(bytes(1))[0].decode('ascii', 'replace').strip()
+            import localizacion as _loc_eq
+            nombre = _loc_eq.decodificar(
+                cuerpo.split(bytes(1))[0], legacy='ascii').strip()
 
             def _por_nombre(n):
                 for s in self.mundos:
@@ -13493,7 +13621,10 @@ class Servidor:
                         _combo_aoe = _cb.combo_de(tipo)
                         _formula_str = str(mag.get('formula') or mag.get('公式') or '')
                         es_ricochet = bool(_combo_aoe and _combo_aoe.get('es_ricochet'))
-                        es_barrage = (_formula_str == '36') or bool(_combo_aoe and not es_ricochet and 'random' in mag.get('desc', '').lower())
+                        _mag_desc = mag.get('desc_en') or mag.get('desc') or ''
+                        es_barrage = (_formula_str == '36') or bool(
+                            _combo_aoe and not es_ricochet
+                            and 'random' in _mag_desc.lower())
 
                         if es_barrage:
                             # Rafaga aleatoria en area (Steel Rain, Sword of Kings, Quake Spear, Flaming Blade Rain, etc.)
@@ -14742,7 +14873,8 @@ class Servidor:
                         mult_spell = 1.35
 
                     # Boss penalty para Rapidfire (reduccion al 50% frente a Jefes)
-                    is_rapidfire = bool(5766 <= tipo <= 5770 or 5957 <= tipo <= 5961 or 'Rapidfire' in mag.get('nombre', ''))
+                    nombre_magia = mag.get('nombre_en') or mag.get('nombre') or ''
+                    is_rapidfire = bool(5766 <= tipo <= 5770 or 5957 <= tipo <= 5961 or 'Rapidfire' in nombre_magia)
                     if is_rapidfire and m and _cb.es_jefe(getattr(m, 'npc_type', 0)):
                         mult_spell *= 0.5
 
@@ -15639,7 +15771,9 @@ class Servidor:
             cid = ses.personaje.char_id
             n_sell, n_buy, _ent_pkt = struct.unpack_from('<III', cuerpo, 0)
             hawk_raw = cuerpo[12:61].split(b'\x00', 1)[0]
-            hawk = hawk_raw.decode('latin-1', 'replace').strip()
+            import localizacion as _loc_stall
+            hawk = _loc_stall.decodificar(
+                hawk_raw, legacy='latin-1').strip()
             if not hawk:
                 hawk = f"{ses.personaje.nombre}'s Stall"
 
@@ -16126,6 +16260,17 @@ class Servidor:
             if _contenedor in (14, 16, 17, 23) and getattr(ses, 'banco_activo', None) == 'liga':
                 _banco_liga_002f(ses, addr, _contenedor, cuerpo)
                 return
+
+            if (_contenedor == 0x17 and len(cuerpo) == 9
+                    and getattr(ses, 'banco_activo', None) in (None, 'personal')):
+                # "Rent" del cofre: game.sendrentbank manda
+                # [u8 0x17][LE32 cofre 0..23][LE32 periodo 0..3] (9 bytes).
+                # Los arrastres reales usan contenedor 14/16/17; si la forma
+                # no cuadra con un alquiler posible, _alquilar_banco pide que
+                # siga al camino del arrastre de abajo.
+                _cofre, _periodo = struct.unpack_from('<II', cuerpo, 1)
+                if _alquilar_banco(ses, addr, _cofre, _periodo):
+                    return
 
             if _contenedor == 16:
                 # Click derecho en casilla del BANCO (usebankitem) -> Retirar a la mochila
@@ -17433,7 +17578,9 @@ class Servidor:
             _c.votes_today += 1
             _c.votes_total += 1
             _logros_contar(ses, 'voto', addr=addr)
-            _txt = cuerpo.decode('latin-1', 'replace').strip('\x00').strip()
+            import localizacion as _loc_vote
+            _txt = _loc_vote.decodificar(
+                cuerpo, legacy='latin-1').strip('\x00').strip()
             if _txt:
                 _c.vote_notes.insert(0, {
                     'sender_id': _cid,
@@ -17571,6 +17718,15 @@ class Servidor:
                 if _r_alt is not None and _r_alt in bolsa:
                     ranura = _r_alt
                 else:
+                    return
+
+            # Genuine Card Book cards are their own system. Register them
+            # before the generic item probes below: those probes lazily load
+            # production, bag, pet, buff and description tables, which caused
+            # a multi-second freeze on the first card used after startup.
+            if ses.personaje and not objetivo:
+                import cartas as _cartas
+                if _cartas.registrar(ses, ranura, _sacar, _refrescar):
                     return
 
             try:
@@ -17805,7 +17961,7 @@ class Servidor:
                 log.info(f"[{addr}] mascota evoluciono con certificado etapa {_cert_etapa}: {_f_pet.get('nombre')}")
                 return
 
-            _nom_item_l = (_nombre_item(item_id) or '').lower()
+            _nom_item_l = (_nombre_item_en(item_id) or '').lower()
             if ('star-up' in _nom_item_l or 'star up' in _nom_item_l or item_id in (5902, 5903, 3379)) and ses.personaje:
                 import clases as _clst
                 import mascotas as _msst
@@ -18205,7 +18361,7 @@ class Servidor:
                 # y tiene su propio caso mas abajo.
                 import configuracion as _cf_vale
                 if not (_dest == inv.VALE_HONOR
-                        and int(item_id) == int(getattr(_cf_vale, 'ITEM_MEDALLA_RANGO', 83266))):
+                        and int(item_id) == int(getattr(_cf_vale, 'ITEM_MEDALLA_RANGO', 89992))):
                     if _dest == inv.VALE_HABILIDAD:
                         habs_v = {int(h[0]) for h in (ses.personaje.habilidades or [])}
                         if objetivo is None or int(objetivo) not in habs_v:
@@ -18257,7 +18413,7 @@ class Servidor:
 
             # Consumible custom: Medalla de ascenso de rango (+1 rango por uso)
             import configuracion as _cf_rk
-            if int(item_id) == int(getattr(_cf_rk, 'ITEM_MEDALLA_RANGO', 83266)) and ses.personaje:
+            if int(item_id) == int(getattr(_cf_rk, 'ITEM_MEDALLA_RANGO', 89992)) and ses.personaje:
                 import combate as _cb
                 import clases as _cl_rk
                 _rango_act = max(1, min(20, int(getattr(ses.personaje, 'rango', 1) or 1)))
@@ -19001,14 +19157,6 @@ class Servidor:
                 log.info('[%s] regalo %s abierto (%s) -> %s', addr, item_id, modo, premios)
                 return
 
-            # Caso 6: genuine Card Book cards. Validation and consumption
-            # must commit together; an English name containing Card is not
-            # sufficient to consume an item (EXP cards are other systems).
-            import cartas as _cartas
-            if ses.personaje and not objetivo and _cartas.registrar(
-                    ses, ranura, _sacar, _refrescar):
-                return
-
             # Caso 7: Advancement Stone (subir nivel del personaje instantaneamente)
             target_lv = inv.es_advancement_stone(item_id)
             if target_lv and ses.personaje:
@@ -19621,11 +19769,8 @@ class Servidor:
                         # Comprobar nivel requerido
                         req_lvl = _mis.info_mision(qid_ofrecer).get('nivel')
                         if flujo and flujo.get('rechazo_nivel'):
-                            import re as _re_lvl
-                            txt_r = dialogos._cargar_msg_dict().get(flujo['rechazo_nivel'], '')
-                            m_lvl = _re_lvl.search(r'level\s+(?:is\s+not\s+|isn\'t\s+yet\s+|must\s+be\s+at\s+least\s+)?(?:/c\$2)?(\d+)', txt_r, _re_lvl.I)
-                            if m_lvl:
-                                req_lvl = int(m_lvl.group(1))
+                            req_lvl = (dialogos.nivel_minimo_de_mensaje(
+                                flujo['rechazo_nivel']) or req_lvl)
                         lvl_act = getattr(ses.personaje, 'nivel', 1)
                         if req_lvl and lvl_act < req_lvl and flujo and flujo.get('rechazo_nivel'):
                             # Rechazo por nivel insuficiente
@@ -19996,6 +20141,26 @@ class Servidor:
 
                     elif fase == 'propuesta':
                         if _i == 0:  # Eligió "Ok" / Aceptar misión
+                            _req_final = (dialogos.nivel_minimo_de_mensaje(
+                                flujo.get('rechazo_nivel'))
+                                if flujo and flujo.get('rechazo_nivel') else None)
+                            _lvl_final = int(getattr(ses.personaje, 'nivel', 1) or 1)
+                            if _req_final and _lvl_final < _req_final:
+                                _sub_r = dialogos.armar_linea(
+                                    flujo['rechazo_nivel'], val, [],
+                                    strings=['1', nom2])
+                                ses.dlg_ent = ent
+                                ses.dlg_guion = [_sub_r[2:]]
+                                ses.dlg_paso = 1
+                                ses.dlg_val = val
+                                ses.dlg_quest_ofrecida = None
+                                ses.dlg_quest_fase = None
+                                ses.enviar(_sub_r)
+                                log.info(
+                                    f"[{addr}] {nom2}: nivel insuficiente al "
+                                    f"aceptar ({_lvl_final} < {_req_final}) "
+                                    f"para mision {qid_ofrecida}")
+                                return
                             ses.dlg_quest_ofrecida = None
                             ses.dlg_quest_fase = None
                             import misiones as _mis_op
@@ -20250,24 +20415,7 @@ class Servidor:
                 # leer lo que el personaje tiene guardado. dialogos.py devuelve
                 # un 0x004E vacio de marcador y se sustituye por el de verdad.
                 if ses.personaje and any(m[:2] == struct.pack('<H', 0x004E) for m in submsgs):
-                    import inventario as _inv
-                    _bco = dict(ses.personaje.banco or {})
-                    # Slot 0 SIEMPRE representa el dinero depositado en el banco
-                    _bco_oro = getattr(ses.personaje, 'banco_oro', 0)
-                    _guardado = [(0, _inv.ITEM_ORO, _bco_oro)]
-                    for r, v in sorted(_bco.items()):
-                        if int(r) == 0:
-                            continue
-                        # (objeto, cantidad). En memoria es tupla, pero al
-                        # volver de cuentas.db llega como LISTA, y solo se
-                        # miraba la tupla: int([item, n]) reventaba al abrir
-                        # el almacen de cualquier personaje recien cargado.
-                        if isinstance(v, (tuple, list)):
-                            _guardado.append((int(r), int(v[0]), int(v[1]) if len(v) > 1 else 1))
-                        else:
-                            _guardado.append((int(r), int(v), 1))
-                    _real = _inv.almacen(ses.personaje.char_id, _guardado,
-                                         ses.personaje.entity_id, mejoras=ses.personaje.mejoras)
+                    _real = _paquete_banco_personal(ses)
                     submsgs = tuple(_real if m[:2] == struct.pack('<H', 0x004E) else m
                                     for m in submsgs)
                     ses.banco_activo = 'personal'
@@ -21601,7 +21749,7 @@ class Servidor:
         # Sincronizar el cliente local (C:\AO\Angels Online):
         #   1. Crea backups .bak de update26.pak, START.EXE y reg.ini si no existen
         #   2. Aplica MODO_ESTACION ('normal' por defecto, quitando Navidad) en update26.pak y map/map041.mpc
-        #   3. Registra e inyecta el consumible custom 83266 (Rank Promotion Medal, sprite 8921) en item9.xml
+        #   3. Registra e inyecta el consumible custom 89992 (晋升勋章, sprite 8921) en item9.xml
         #   4. Levanta los servidores locales FTP (2121) y HTTP auxiliar para el launcher START.EXE
         try:
             import cliente_local as _cl_loc
@@ -21622,7 +21770,8 @@ class Servidor:
             _srvs_launcher = await _cl_loc.iniciar_servidores_launcher()
             for _sl in _srvs_launcher:
                 tareas.append(_sl.serve_forever())
-            log.info(f"cliente local sincronizado (modo estacion: {_modo_est}, item 83266 activo)")
+            log.info(f"cliente local sincronizado (modo estacion: {_modo_est}, "
+                     f"item {getattr(__import__('configuracion'), 'ITEM_MEDALLA_RANGO', 89992)} activo)")
         except Exception as _e_loc:
             log.warning(f"no se pudo sincronizar cliente local: {_e_loc}")
 
