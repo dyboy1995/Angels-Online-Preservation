@@ -1,8 +1,9 @@
 """Native Item Mall, with local account-wide Angel Gold and atomic deliveries.
 
-REA: c2s012D requests mall data, NOT radar. s2c005F is catalog(count+57-byte
-rows),0061 is the gift list and0062 the Angel Gold balance. No paid balance,
-gift stock or current promotions can be inferred from a YouTube screenshot.
+REA: c2s012D requests mall data, NOT radar. s2c005F is catalog(U8 flags+U32
+count+57-byte rows),0061 is the gift list and0062 the Angel Gold balance. No
+paid balance, gift stock or current promotions can be inferred from a YouTube
+screenshot.
 Karma authorized the original catalog and a ONE-TIME1,000,000 AG per account.
 """
 import datetime as dt
@@ -13,6 +14,7 @@ import struct
 import time
 import uuid
 import sqlite3
+import localizacion
 
 
 @functools.lru_cache(maxsize=1)
@@ -67,7 +69,10 @@ def catalogo(now=None):
         records.append(struct.pack('<9I11siIH',r['id'],r['item'],r['flags'],r['sort'],r['category'],
                                    r['quantity'],r['price'],r['special_price'],r['duration'],
                                    r['end'].encode('ascii').ljust(11,b'\0'),r['limit'],r['gift'],r['gift_quantity']))
-    return struct.pack('<HI',0x005F,len(rows))+b''.join(records)
+    # 005F starts with flags: 0x01 clears the client table, 0x04 refreshes the
+    # mall UI. Without this byte the client reads the count one byte too early
+    # and shows an empty catalog.
+    return struct.pack('<HBI',0x005F,0x05,len(rows))+b''.join(records)
 
 
 def _schema(con):
@@ -122,7 +127,8 @@ def almacen(user):
                          'WHERE usuario=? ORDER BY id LIMIT 10',(user,)).fetchall()
     #0061: U8 count, records[id,item,U16 quantity,price,sender17,msglen,msg,NUL].
     records=[struct.pack('<IIHI17sBB',ident,item,qty,price,
-                         (sender or '').encode('latin1','replace')[:16].ljust(17,b'\0'),0,0)
+                         localizacion.codificar(
+                             sender or '',limite=16,legacy='latin1').ljust(17,b'\0'),0,0)
              for ident,item,qty,price,sender in rows]
     return struct.pack('<HB',0x0061,len(records))+b''.join(records)
 
@@ -247,7 +253,8 @@ def procesar(ses,opcode,body):
         if len(body)!=(5 if opcode==0x012B else 21):return True
         product=struct.unpack_from('<I',body)[0]
         if opcode==0x012B and body[4]!=0:return True
-        receiver=body[4:].split(b'\0',1)[0].decode('latin1').strip() if opcode==0x012C else None
+        receiver=localizacion.decodificar(
+            body[4:].split(b'\0',1)[0],legacy='latin1').strip() if opcode==0x012C else None
         if opcode==0x012C and not receiver:return True
         try:
             _,target=comprar(ses,product,receiver)

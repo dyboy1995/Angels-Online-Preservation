@@ -19,6 +19,7 @@ import struct
 import time
 
 import elementary_codec as wire
+import localizacion
 
 STAGE=502
 TEACHER=56
@@ -244,7 +245,10 @@ def _finish(r):
     active=[s for s in _sessions() if s.personaje.stage==STAGE and _key(s) in r['members']]
     for s in active:
         for index,(_,m) in enumerate(ranked[:30]):
-            s.enviar(struct.pack('<HII17sI',0x167,min(30,len(ranked)),index,m['name'].encode('latin-1','replace')[:16].ljust(17,b'\0'),m['score']))
+            s.enviar(struct.pack('<HII17sI',0x167,min(30,len(ranked)),index,
+                                 localizacion.codificar(
+                                     m['name'],limite=16,legacy='latin-1').ljust(17,b'\0'),
+                                 m['score']))
         rank=next(i+1 for i,(key,_) in enumerate(ranked) if key==_key(s))
         m=r['members'][_key(s)]
         _pts=max(1,m['score']);_mult=2 if m.get('bell') else 1;_lvl=max(1,int(m.get('level',1)))

@@ -5,11 +5,11 @@ from test_competiciones import world,stored
 import app,eventos,travel_items as travel
 
 
-def test_chinese_mark_rows_fall_back_to_big5_without_changing_default_tables():
+def test_chinese_mark_rows_are_available_in_the_default_client_tables():
     from house_services import xml_rows
     assert travel.item(3693)['使用公式'] == '8'
     assert travel.item(3694)['使用公式'] == '9'
-    assert 3693 not in xml_rows('item.xml')
+    assert xml_rows('item.xml')[3693]['基本名稱'] == '標記石'
 
 
 def use(s,slot,target=None):

@@ -28,6 +28,7 @@ import json
 import struct
 
 import cuentas
+import localizacion
 
 POR_PAGINA = 20
 PAGINAS = 5
@@ -141,7 +142,8 @@ def paquete(tipo, alineacion, pagina, filas):
     trozo = filas[pagina * POR_PAGINA:(pagina + 1) * POR_PAGINA]
     cuerpo = b''.join(
         struct.pack('<II17sIIIQI', f['a'] & 0xFFFFFFFF, 0,
-                    (f['nombre'] or '').encode('latin-1', 'replace')[:16].ljust(17, b'\0'),
+                    localizacion.codificar(
+                        f['nombre'] or '', limite=16, legacy='latin-1').ljust(17, b'\0'),
                     f['nivel'] & 0xFFFFFFFF, f['segundo'] & 0xFFFFFFFF, f['faccion'] & 0xFFFFFFFF,
                     max(0, int(f['puntos'])) & 0xFFFFFFFFFFFFFFFF, f['faccion'] & 0xFFFFFFFF)
         for f in trozo)

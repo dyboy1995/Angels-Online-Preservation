@@ -352,18 +352,11 @@ _PUNTOS_CLASE = None
 
 def _xml_de_habilidades() -> str:
     """El skill.xml vigente: el extraido del cliente, o la plantilla del repo."""
-    import re
     import zlib
-    raiz = pathlib.Path(__file__).resolve().parent.parent / 'extracted_paks'
-    mejor = None
-    if raiz.is_dir():
-        for c in raiz.iterdir():
-            m = re.fullmatch(r'update(\d*)', c.name.lower())
-            f = c / 'setting' / 'eng' / 'skill.xml'
-            if m and f.is_file() and (mejor is None or int(m.group(1) or 0) > mejor[0]):
-                mejor = (int(m.group(1) or 0), f)
-    if mejor:
-        return mejor[1].read_text(encoding='utf-8', errors='ignore')
+    import house_services
+    ruta = house_services.ruta_tabla('skill.xml')
+    if ruta is not None:
+        return ruta.read_text(encoding='utf-8', errors='ignore')
     plantilla = pathlib.Path(__file__).parent / 'plantillas' / 'skill_sin_exclusion.xml.zlib'
     if plantilla.exists():
         return zlib.decompress(plantilla.read_bytes()).decode('utf-8', errors='ignore')
@@ -609,6 +602,14 @@ def numero_de_rama(txt) -> int:
     for sid, nom in NOMBRE_RAMA.items():
         if nom.lower().startswith(tl):
             return sid
+    try:
+        import house_services
+        for sid, fila in house_services.xml_rows('skill.xml').items():
+            nom = str(fila.get('名稱') or '').strip()
+            if nom and nom.lower() == tl:
+                return int(sid)
+    except Exception:
+        pass
     return 0
 
 

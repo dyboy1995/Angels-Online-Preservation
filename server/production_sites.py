@@ -17,7 +17,7 @@ def plans():
     from house_services import xml_rows
     result={}
     for n in range(1,10):
-        for ident,row in xml_rows('item%s.xml'%('' if n==1 else n)).items():
+        for ident,row in xml_rows('item%s.xml'%('' if n==1 else n),include_big5=True).items():
             if row.get('\u7269\u54c1\u985e\u5225')=='\u914d\u65b9':
                 result[ident]=int(row.get('\u52d5\u614b\u8cc7\u65991') or 0)
     return result
@@ -29,7 +29,7 @@ def known(p):
     books=set(plans().values())
     # Basic material-processing recipes have no blueprint item; equipment
     # recipes referenced by a blueprint must be learned with that item.
-    automatic={i for i,row in xml_rows('make.xml').items() if i not in books
+    automatic={i for i,row in xml_rows('make.xml',include_big5=True).items() if i not in books
                and levels.get(int(row.get('\u6280\u80fd1') or 0),0)>=int(row.get('\u7b49\u7d1a1') or 1)}
     return {i for i in automatic|set(getattr(p,'recetas',[]) or []) if 0<i<=4096}
 
@@ -68,7 +68,7 @@ def gm(s,args):
         if name not in branches:raise ValueError()
         limit=int(args[1]) if len(args)>1 else 1000
         if not 1<=limit<=1000:raise ValueError()
-        ids={i for i,r in house_services.xml_rows('make.xml').items()
+        ids={i for i,r in house_services.xml_rows('make.xml',include_big5=True).items()
              if 0<i<=4096 and int(r.get('\u6280\u80fd1') or 0) in branches[name]
              and int(r.get('\u7b49\u7d1a1') or 1)<=limit}
         learned=[];added=[]
@@ -170,7 +170,7 @@ def products(ident):
     quantity=int(row.get('\u88fd\u4f5c\u6578\u91cf') or 1)
     if not result:return None
     if row.get('\u53c3\u8003\u6389\u5bf6')!='\u662f':return 1,((result,quantity,1),)
-    drop=xml_rows('serv_drop.xml').get(result)
+    drop=xml_rows('serv_drop.xml',include_big5=True).get(result)
     if not drop:return None
     factor=int(drop.get('factor') or 0)
     if factor<=0 or int(drop.get('\u500b\u6578') or 1)!=1:return None

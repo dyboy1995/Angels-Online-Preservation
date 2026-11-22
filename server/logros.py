@@ -366,15 +366,8 @@ CLAVE_REPUTACION = 'reputacion'
 
 
 def _setting(nombre):
-    import re
-    raiz = pathlib.Path(__file__).resolve().parent.parent / 'extracted_paks'
-    mejor = None
-    for c in raiz.iterdir():
-        m = re.fullmatch(r'update(\d*)', c.name.lower())
-        f = c / 'setting' / 'eng' / nombre
-        if m and f.is_file() and (mejor is None or int(m.group(1) or 0) > mejor[0]):
-            mejor = (int(m.group(1) or 0), f)
-    return mejor[1] if mejor else None
+    import house_services
+    return house_services.ruta_tabla(nombre)
 
 
 @__import__('functools').lru_cache(maxsize=1)

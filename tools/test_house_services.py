@@ -2,6 +2,7 @@
 import ast
 import asyncio
 import logging
+import os
 import pathlib
 import struct
 import sys
@@ -255,10 +256,14 @@ class HouseServicesTests(unittest.TestCase):
         self.assertEqual(s.house_make_station, 500022)
 
     def test_mercenary_roster_uses_xml_level_and_actual_stats(self):
-        row = hs.mercenary_for(302)
-        self.assertEqual(int(row['等級']), 295)
-        stats = hs.summon_stats(row)
-        self.assertEqual(stats['nombre'], 'Mercenary - Diamond Pawn')
+        at_295 = hs.mercenary_for(295)
+        at_302 = hs.mercenary_for(302)
+        self.assertEqual(at_295['id'], 17098)
+        self.assertEqual(int(at_295['等級']), 295)
+        self.assertEqual(at_302['id'], 17249)
+        self.assertEqual(int(at_302['等級']), 300)
+        stats = hs.summon_stats(at_302)
+        self.assertTrue(stats['nombre'])
         self.assertGreater(stats['hp'], 1000)
         self.assertEqual(hs.mercenary_for(30)['id'], 4725)
 
@@ -326,6 +331,28 @@ class HouseServicesTests(unittest.TestCase):
                                                 'mercenary_next_summon': 1234500000}})
         self.assertEqual(saved['mejoras']['487']['house_egg_deadline'], 1234567890)
         self.assertEqual(saved['mejoras']['20']['mercenary_next_summon'], 1234500000)
+
+    def test_capture_eggs_use_xml_fields_under_zh_cn(self):
+        """Chinese item names must not hide the Poke Egg rows."""
+        with patch.dict(os.environ, {
+                'AO_LOCALE': 'zh_CN',
+                'AO_CLIENT_PROTOCOL': 'cn-8.6.5.7'}):
+            hs.invalidar_tablas()
+            hs.capture_eggs.cache_clear()
+            hs.capture_egg_animation_types.cache_clear()
+            try:
+                eggs = hs.capture_eggs()
+                animations = hs.capture_egg_animation_types()
+            finally:
+                hs.invalidar_tablas()
+                hs.capture_eggs.cache_clear()
+                hs.capture_egg_animation_types.cache_clear()
+        self.assertEqual(eggs, {
+            16783: 200, 16979: 30, 16980: 45,
+            16981: 60, 16982: 300, 20092: 300,
+        })
+        self.assertEqual(set(animations), set(eggs))
+        self.assertEqual(set(animations.values()), {197})
 
     def token_runtime(self, s):
         self.env.update(_meter=lambda target, item, qty: target.inventario.setdefault(20, item) and 20,

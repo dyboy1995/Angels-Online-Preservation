@@ -10,13 +10,14 @@ ITEMS=frozenset((4458,4459,4460,4840,4892,6385,6386,6387,6388,6389))
 
 def procesar(ses,body):
     import app,clases,recent_mall
+    import localizacion
     from house_services import xml_rows
     if len(body)!=18:return
     slot=body[0];item=ses.inventario.get(slot)
     if item not in ITEMS:return
     def notice(text):ses.enviar(clases.aviso(text,tipo=0))
-    try:name=body[1:].split(b'\0',1)[0].decode('ascii','strict')
-    except UnicodeDecodeError:return
+    name=localizacion.decodificar(
+        body[1:].split(b'\0',1)[0],legacy='ascii').strip()
     if not name or any(ord(c)<32 for c in name):return
     if time.time()<getattr(ses,'_love_next',0):return
     template=xml_rows('item.xml').get(item,{})

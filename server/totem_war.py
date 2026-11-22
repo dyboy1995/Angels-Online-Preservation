@@ -36,6 +36,7 @@ import struct
 import time
 
 import cuentas
+import localizacion
 
 log = logging.getLogger('totem_war')
 
@@ -442,7 +443,8 @@ def paquete_territorios():
     for st, campo in sorted(TW_A_CAMPO.items()):
         gid = liga_duena(st)        # incluye la que va ganando en esta guerra
         g = cuentas.db_obtener_gremio(gid) if gid else None
-        nombre = str(g['nombre'] if g else '').encode('latin-1', 'replace')[:16]
+        nombre = localizacion.codificar(
+            str(g['nombre'] if g else ''), limite=16, legacy='latin-1')
         filas.append(struct.pack('<III17s', campo, faccion_duena(st),
                                  int(gid) if g else 0, nombre))
     # Y las arenas 200..207 con su faccion, como manda Celestia: el cliente mira
@@ -570,7 +572,8 @@ def spawn_totem_campo(m) -> bytes:
     b = bytearray(_CUERPO_012E)
     struct.pack_into('<I', b, 0, int(m.entity_id))
     struct.pack_into('<II', b, 8, int(m.tile_x), int(m.tile_y))
-    n = nombre_totem(m.stage).encode('latin-1', 'replace')[:16]
+    n = localizacion.codificar(
+        nombre_totem(m.stage), limite=16, legacy='latin-1')
     b[16:33] = n.ljust(17, bytes(1))
     struct.pack_into('<H', b, 34, sprite_totem(m.stage))
     b[38] = 0 if liga_duena(m.stage) else 8
@@ -605,7 +608,8 @@ def ventana_totem(m, crear=True) -> bytes:
     struct.pack_into('<II', b, 0, int(m.entity_id), faccion_duena(st))
     gid = liga_duena(st)
     g = cuentas.db_obtener_gremio(gid) if gid else None
-    liga = str(g['nombre'] if g else '').encode('latin-1', 'replace')[:16]
+    liga = localizacion.codificar(
+        str(g['nombre'] if g else ''), limite=16, legacy='latin-1')
     b[8:8 + len(liga)] = liga
     nivel, puntos = nivel_totem(st)
     # Fortification: aun sin datos de que la sube; se deja como en Celestia.
@@ -718,13 +722,16 @@ def spawn_totem(m, nivel=1) -> bytes:
     b = bytearray(64)
     struct.pack_into('<IIII', b, 0, int(m.entity_id), 0,
                      int(m.tile_x) * 32 + 16, int(m.tile_y) * 32 + 16)
-    n = str(getattr(m, 'nombre', '') or nombre_totem(st)).encode('latin-1', 'replace')[:16]
+    n = localizacion.codificar(
+        str(getattr(m, 'nombre', '') or nombre_totem(st)),
+        limite=16, legacy='latin-1')
     b[16:16 + len(n)] = n
     struct.pack_into('<I', b, 34, sprite_totem(st))
     b[43] = faccion_duena(st) & 0xFF
     gid = liga_duena(st)
     g = cuentas.db_obtener_gremio(gid) if gid else None
-    liga = str(g['nombre'] if g else '').encode('latin-1', 'replace')[:16]
+    liga = localizacion.codificar(
+        str(g['nombre'] if g else ''), limite=16, legacy='latin-1')
     b[44:44 + len(liga)] = liga
     b[62] = max(1, min(6, int(nivel or 1)))
     return struct.pack('<H', 0x0140) + bytes(b)
@@ -809,9 +816,9 @@ def cartel_deslizante(texto, nombre='') -> bytes:
     Antes el texto iba en +46 (con un largo en +5): el cliente leia en +22
     una cadena vacia y no salia nada, ni al empezar la Totem War ni al acabar.
     """
-    import localizacion
     t = localizacion.codificar(localizacion.traducir(texto), limite=900, legacy='latin-1')
-    n = str(nombre or '').encode('latin-1', 'replace')[:16].ljust(17, b'\x00')
+    n = localizacion.codificar(
+        str(nombre or ''), limite=16, legacy='latin-1').ljust(17, b'\x00')
     return struct.pack('<HIB17s', 0x0128, 0, 0, n) + t + b'\x00'
 
 

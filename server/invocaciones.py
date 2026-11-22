@@ -17,7 +17,8 @@ def lanzar(ses,tipo,mag,tx,ty,addr='summon'):
     # Native magic.xml: Putridox's arrival animation has800ms hit time.
     arrival=max(0,int(xml_rows('magic.xml').get(tipo,{}).get('\u547d\u4e2d\u6642\u9593') or 0))/1000
     ef=combate.efecto_de_ataque(tipo) or mag.get('efecto',9)
-    totem='totem' in info['nombre'].lower() or (info.get('move_speed',70) or 0)<=0
+    nombre_regla = str(info.get('nombre_en') or info.get('nombre') or '')
+    totem='totem' in nombre_regla.lower() or (info.get('move_speed',70) or 0)<=0
     radius=max(1,int(mag.get('rango',12)))
     if totem:tx,ty=p.tile_x,p.tile_y
     elif not (tx>0 and ty>0 and max(abs(tx-p.tile_x),abs(ty-p.tile_y))<=radius):tx,ty=p.tile_x+1,p.tile_y
@@ -60,7 +61,8 @@ def lanzar(ses,tipo,mag,tx,ty,addr='summon'):
             presencia.notificar_invocacion_despawn(ses,old['entity_id'])
         eid=p.entity_id+8000
         if kept and kept['entity_id']==eid:eid+=1
-        inv=dict(entity_id=eid,npc_type=npc,nombre=info['nombre'],sprite=info['sprite'],
+        inv=dict(entity_id=eid,npc_type=npc,nombre=info['nombre'],
+                 nombre_en=info.get('nombre_en', info['nombre']),sprite=info['sprite'],
                  hp=info['hp'],hp_max=info['hp'],atk=info['atk'],defensa=info['def'],
                  matk=info.get('matk',0),mdef=info.get('mdef',0),level=info.get('level',1),
                  accuracy=info.get('accuracy',50),agility=info.get('agility',50),crit_rate=info.get('crit_rate',5),

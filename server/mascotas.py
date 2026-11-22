@@ -33,6 +33,7 @@ El MP actual no esta aqui, pero si en la entrada del inventario, en el +127.
 import json
 import pathlib
 import struct
+import localizacion
 
 TAM = 200
 
@@ -82,8 +83,8 @@ def leer(cuerpo: bytes) -> dict:
     d = {}
     for campo, off in OFF.items():
         if campo == 'nombre':
-            d[campo] = cuerpo[off:off + 13].split(b'\0')[0].decode(
-                'latin1', 'replace')
+            d[campo] = localizacion.decodificar(
+                cuerpo[off:off + 13].split(b'\0')[0], legacy='latin1')
         elif campo in ('saciedad', 'sprite'):
             d[campo] = struct.unpack_from('<H', cuerpo, off)[0]
         elif campo == 'intimidad':
@@ -502,7 +503,8 @@ def armar(estado: dict, bonos_eq: dict = None) -> bytes:
         if v is None:
             continue
         if campo == 'nombre':
-            nom = str(v).encode('latin1', 'replace')[:12]
+            nom = localizacion.codificar(
+                str(v), limite=12, legacy='latin1')
             b[off:off + len(nom)] = nom
         elif campo in ('saciedad', 'sprite'):
             struct.pack_into('<H', b, off, min(0xFFFF, max(0, int(v))))
@@ -840,7 +842,8 @@ def entrada(plantilla: bytes, estado: dict) -> bytes:
         if v is None:
             continue
         if campo == 'nombre':
-            nom = str(v).encode('latin1', 'replace')[:LARGO_NOMBRE]
+            nom = localizacion.codificar(
+                str(v), limite=LARGO_NOMBRE, legacy='latin1')
             e[off:off + LARGO_NOMBRE] = nom + bytes(LARGO_NOMBRE - len(nom))
         elif campo in _U16:
             struct.pack_into('<H', e, off, min(0xFFFF, max(0, int(v))))
@@ -1024,7 +1027,8 @@ def entidad_mundo(plantilla: bytes, estado: dict) -> bytes:
         if campo in ('nombre', 'dueno_nombre'):
             largo = (LARGO_NOMBRE_MUNDO if campo == 'nombre'
                      else LARGO_DUENO)
-            t = str(v).encode('latin1', 'replace')[:largo]
+            t = localizacion.codificar(
+                str(v), limite=largo, legacy='latin1')
             b[off:off + largo] = t + bytes(largo - len(t))
         elif campo == 'sprite':
             struct.pack_into('<H', b, off, int(v) & 0xFFFF)
@@ -1057,7 +1061,8 @@ def entidad_mundo(plantilla: bytes, estado: dict) -> bytes:
 # el nombre es el de su clase, que es el 基本名稱 del item.
 def nombre_pedido(cuerpo: bytes) -> str:
     """Saca el nombre del c2s 0x003D."""
-    return cuerpo.split(b'\0')[0].decode('latin1', 'replace').strip()
+    return localizacion.decodificar(
+        cuerpo.split(b'\0')[0], legacy='latin1').strip()
 
 
 def paquete_renombrar(pet_eid: int, nombre: str, resultado: int = 0) -> bytes:
@@ -1066,7 +1071,8 @@ def paquete_renombrar(pet_eid: int, nombre: str, resultado: int = 0) -> bytes:
     [ecx + 0x15130]. Medido en capturas oficiales (mundo_022355_871035), la respuesta
     a c2s 0x003D es UNICAMENTE el s2c 0x001B de la casilla del inventario.
     """
-    nom_bytes = str(nombre or '').encode('latin1', 'replace')[:LARGO_NOMBRE] + b'\x00'
+    nom_bytes = localizacion.codificar(
+        str(nombre or ''), limite=LARGO_NOMBRE, legacy='latin1') + b'\x00'
     total_len = 72 + len(nom_bytes)
     hdr = struct.pack('<HHHH', 0x003D, total_len, 0, resultado & 0xFFFF)
     cuerpo = struct.pack('<I', int(pet_eid or 0) & 0xFFFFFFFF) + bytes(58) + struct.pack('<H', 0) + nom_bytes

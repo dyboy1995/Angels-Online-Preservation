@@ -11,6 +11,7 @@ import pathlib
 import random
 import struct
 import time
+import localizacion
 
 log = logging.getLogger(__name__)
 
@@ -160,8 +161,8 @@ def parse_save_layout(body: bytes):
     if header is None:
         raise ValueError(
             f'invalid savefurniture length: count={count} body={len(body)}')
-    name = body[4:header].split(b'\x00', 1)[0].decode(
-        'latin-1', 'replace').strip()
+    name = localizacion.decodificar(
+        body[4:header].split(b'\x00', 1)[0], legacy='latin-1').strip()
     entries = []
     off = header
     for _ in range(count):
@@ -227,8 +228,10 @@ def pkt_outdoor_house(entity_id: int, model_id: int, px_x: int, px_y: int,
                       house_name: str, owner_name: str,
                       dir_rot: int = 0, house_size_level: int = 0,
                       flags: int = 0, marca: int = 0, house_level: int = 1) -> bytes:
-    nom_bytes = house_name.encode('latin-1', 'replace')[:16].ljust(16, b'\x00')
-    owner_bytes = owner_name.encode('latin-1', 'replace')[:17].ljust(17, b'\x00')
+    nom_bytes = localizacion.codificar(
+        house_name, limite=16, legacy='latin-1').ljust(16, b'\x00')
+    owner_bytes = localizacion.codificar(
+        owner_name, limite=17, legacy='latin-1').ljust(17, b'\x00')
     body = struct.pack('<HIIii16sBBIHHBB17sBB',
                        0x0140,
                        int(entity_id),
@@ -248,7 +251,8 @@ def pkt_outdoor_house(entity_id: int, model_id: int, px_x: int, px_y: int,
 
 def pkt_indoor_furniture_obj(entity_id: int, model_id: int, px_x: int, px_y: int,
                              name: str = '', dir_rot: int = 0, flags: int = 0) -> bytes:
-    nom_bytes = name.encode('latin-1', 'replace')[:16].ljust(16, b'\x00')
+    nom_bytes = localizacion.codificar(
+        name, limite=16, legacy='latin-1').ljust(16, b'\x00')
     body = struct.pack('<HIIii16sBBIHHBI',
                        0x0143,
                        int(entity_id),
@@ -266,7 +270,8 @@ def pkt_indoor_furniture_obj(entity_id: int, model_id: int, px_x: int, px_y: int
 def pkt_enter_furnish_mode(house_name: str, furniture_list: list) -> bytes:
     # S2C 0x013E: offset +7 es la cadena de 17 bytes con la que sub_5F9150
     # inicializa la caja de texto editable 27084 (House Name).
-    nom_bytes = str(house_name or '').encode('latin-1', 'replace')[:17].ljust(17, b'\x00')
+    nom_bytes = localizacion.codificar(
+        str(house_name or ''), limite=17, legacy='latin-1').ljust(17, b'\x00')
     count = len(furniture_list)
     hdr = struct.pack('<HBI17s', 0x013E, 1, count, nom_bytes)
     entries = []
@@ -308,7 +313,8 @@ def pkt_mobgen_slot_wnd(is_open: bool, valid_slots: int) -> bytes:
     return struct.pack('<HBB', 0x0145, 1 if is_open else 0, min(10, max(0, valid_slots)))
 
 def pkt_open_cast_vote(owner_name: str) -> bytes:
-    nom_bytes = owner_name.encode('latin-1', 'replace')[:17].ljust(17, b'\x00')
+    nom_bytes = localizacion.codificar(
+        owner_name, limite=17, legacy='latin-1').ljust(17, b'\x00')
     return struct.pack('<H17s', 0x0146, nom_bytes)
 
 def pkt_view_vote_notes(page: int, total_notes: int, notes_list: list) -> bytes:
@@ -316,8 +322,10 @@ def pkt_view_vote_notes(page: int, total_notes: int, notes_list: list) -> bytes:
     hdr = struct.pack('<HHIB', 0x0147, int(page), int(total_notes), int(entry_count))
     entries = []
     for n in notes_list:
-        s_name = n.get('sender_name', '').encode('latin-1', 'replace')[:20].ljust(20, b'\x00')
-        txt = n.get('text', '').encode('latin-1', 'replace')[:132].ljust(132, b'\x00')
+        s_name = localizacion.codificar(
+            n.get('sender_name', ''), limite=20, legacy='latin-1').ljust(20, b'\x00')
+        txt = localizacion.codificar(
+            n.get('text', ''), limite=132, legacy='latin-1').ljust(132, b'\x00')
         entries.append(struct.pack('<I20sI132s',
                                    int(n.get('sender_id', 0)),
                                    s_name,
@@ -353,14 +361,16 @@ def pkt_house_info(house_level: int, magic_cur: int, magic_next: int, magic_prev
 
 def pkt_house_name(house_name: str) -> bytes:
     # IGG sub_5EFE80 copies exactly 16 bytes from packet offset +2.
-    nom_bytes = house_name.encode('latin-1', 'replace')[:16].ljust(16, b'\x00')
+    nom_bytes = localizacion.codificar(
+        house_name, limite=16, legacy='latin-1').ljust(16, b'\x00')
     return struct.pack('<H16s', 0x014A, nom_bytes)
 
 def pkt_hitparade_data(rtype: int, page: int, count: int, entries: list) -> bytes:
     hdr = struct.pack('<HBIH', 0x014B, int(rtype), int(page), int(count))
     body = []
     for e in entries:
-        nom = e.get('name', '').encode('latin-1', 'replace')[:16].ljust(17, b'\x00')
+        nom = localizacion.codificar(
+            e.get('name', ''), limite=16, legacy='latin-1').ljust(17, b'\x00')
         body.append(struct.pack('<II17sQ',
                                 int(e.get('val1', 0)),
                                 int(e.get('val2', 0)),
@@ -372,7 +382,8 @@ def pkt_billboard_data(btype: int, count: int, entries: list) -> bytes:
     hdr = struct.pack('<HBH', 0x014C, int(btype), int(count))
     body = []
     for e in entries:
-        nom = e.get('owner_name', '').encode('latin-1', 'replace')[:20].ljust(20, b'\x00')
+        nom = localizacion.codificar(
+            e.get('owner_name', ''), limite=20, legacy='latin-1').ljust(20, b'\x00')
         body.append(struct.pack('<I20sII',
                                 int(e.get('owner_id', 0)),
                                 nom,

@@ -55,6 +55,7 @@ aparecen en el 0x0024 de 304 bytes.
 """
 import logging
 import struct
+import localizacion
 
 log = logging.getLogger('equipos')
 
@@ -111,7 +112,7 @@ def cartel_de_invitacion(ses_lider) -> bytes:
     """El s2c 0x0023 que le saca el cuadro al invitado (38 bytes cuerpo, 40 bytes con opcode)."""
     b = bytearray(38)
     struct.pack_into('<I', b, 0, _char_id(ses_lider))
-    n = _nombre(ses_lider).encode('ascii', 'replace')[:16]
+    n = localizacion.codificar(_nombre(ses_lider), limite=16, legacy='ascii')
     b[4:4 + len(n)] = n
     # REA602D80 reads packet+23 (body+21) for the invitation's mode.
     b[21] = modo_de(ses_lider)
@@ -188,7 +189,7 @@ def serializar_miembro(s, para=None) -> bytes:
     b = bytearray(TAM_MIEMBRO)
     struct.pack_into('<I', b, 0, _char_id(s))
     struct.pack_into('<I', b, 4, _entidad_vista(s, para))
-    n = _nombre(s).encode('ascii', 'replace')[:16]
+    n = localizacion.codificar(_nombre(s), limite=16, legacy='ascii')
     b[8:8 + len(n)] = n
     if p is not None:
         b[24] = max(1, min(255, int(getattr(p, 'nivel', 1) or 1)))
@@ -332,7 +333,7 @@ def aviso_de_salida(s) -> bytes:
     (0x0024 sin miembros) y el cliente no lo tomaba como una salida: seguia
     viendose en el grupo y no podia volver a dejarlo.
     """
-    n = _nombre(s).encode('ascii', 'replace')[:16]
+    n = localizacion.codificar(_nombre(s), limite=16, legacy='ascii')
     return (struct.pack('<HBII', EVENTO, SE_VA, ID_GRUPO, _char_id(s))
             + n + bytes(17 - len(n)))
 

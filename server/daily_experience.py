@@ -1,18 +1,17 @@
-"""Periodic EXP and Skill EXP distribution for active Daily Event battle stages.
+"""每日活动战斗阶段的定期经验与技能经验发放。
 
-While inside any active Daily Event map during the battle phase, participating
-players receive periodic character experience and skill experience bonuses.
-Amounts scale with character level and active buff multipliers.
-The reward and its per-character pulse receipt commit in one transaction.
+玩家在活动地图的战斗阶段内，会定期获得人物经验和技能经验加成。
+数值随角色等级和当前生效的 BUFF 倍率变化。
+每次发放与角色的脉冲领取记录在同一事务中提交。
 """
 import json
 import struct
 
-INTERVAL=10
-EXP_PER_LEVEL=4800
-EXP_CAP=2_000_000
-EXP_MINIMUM=50_000
-SKILL_EXP_AMOUNT=100
+INTERVAL=10                    # 发放间隔（秒）
+EXP_PER_LEVEL=4800             # 每级人物经验基数
+EXP_CAP=2_000_000              # 单次人物经验上限
+EXP_MINIMUM=50_000             # 单次人物经验下限
+SKILL_EXP_AMOUNT=100           # 单次技能经验基础值
 
 
 def _award(ses,r,stamp,interval):

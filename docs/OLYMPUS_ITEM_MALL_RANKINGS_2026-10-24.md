@@ -138,7 +138,7 @@ Protocolos contrastados en G:/Angel.exe,SHA256
 7c1f8cc16e2032081dc15ccc1a67de668803f62d8252ab570d1f4724c162d6e9b:
 
 - inititemmall ->58DDB0 ->61F3B0 ->61F4D0: C2S012D vacio.
-- S2C005F ->620E80: U32 cantidad y registros de57 bytes.
+- S2C005F ->61F700: U8 flags, U32 cantidad y registros de57 bytes.
 - S2C0060 ->621070: actualizacion de existencias del producto.
 - S2C0061 ->6210E0: U8 cantidad,registros33+longitud de mensaje.
 - S2C0062 ->621260: U32 Angel Gold.

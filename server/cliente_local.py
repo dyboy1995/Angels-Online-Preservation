@@ -1,7 +1,7 @@
 """
-Sincronizador del cliente local (C:\\AO\\Angels Online), parcheo de update26.pak,
+Sincronizador del cliente local, parcheo del pak vigente (GB/Big5/ENG),
 modos estacionales (Normal, Navidad, Halloween, Sakura, Verano), consumible
-custom de Rango (ID 83266, basado en sprite 8921 de 5873) y servidor local
+custom de Rango (ID 89992, basado en sprite 8921 de 5873) y servidor local
 de actualizacion para START.EXE (FTP + HTTP).
 
 REGLA DE SEGURIDAD:
@@ -85,8 +85,8 @@ RAIZ_PROYECTO = pathlib.Path(__file__).parent.parent
 # halloween/sakura/verano metia el mapa de decoracion en el sitio del base,
 # que son archivos de la mitad de tamano.
 #
-# El pak que manda es update26.pak, el de numero mas alto que trae
-# SETTING\ENG\STAGE.XML.
+# Manda el pak mas reciente que trae STAGE.XML en la carpeta del idioma
+# del cliente (SETTING\GB, SETTING\BIG5 o SETTING\ENG).
 CONFIG_ESTACION = {
     'normal': {
         3:  (None, '無'),
@@ -179,12 +179,13 @@ MAX_CLIENTES = 10
 RESPIRO_ENTRE_CLIENTES = 1.5
 
 
+ID_MEDALLA_RANGO = int(getattr(_cf, 'ITEM_MEDALLA_RANGO', 89992))
 LINEA_XML_MEDALLA = (
-    '    <\u9053\u5177 \u7de8\u865f="83266" \u539f\u578b\u4ecb\u9762="8921" '
-    '\u57fa\u672c\u540d\u7a31="Rank Promotion Medal" \u7269\u54c1\u985e\u5225="\u7d93\u9a57\u5377" '
+    f'    <\u9053\u5177 \u7de8\u865f="{ID_MEDALLA_RANGO}" \u539f\u578b\u4ecb\u9762="8921" '
+    '\u57fa\u672c\u540d\u7a31="\u664b\u5347\u52cb\u7ae0" \u7269\u54c1\u985e\u5225="\u7d93\u9a57\u5377" '
     '\u91cd\u91cf="1" \u50f9\u683c="100" \u6536\u8cfc\u50f9\u683c="10" '
     '\u52d5\u614b\u8cc7\u65991="3" \u52d5\u614b\u8cc7\u65992="1" log\u7b49\u7d1a="30" '
-    '\u8aaa\u660e\u5b9a\u7fa9="Right click to use and automatically promote your character\'s Rank by +1 level." '
+    '\u8aaa\u660e\u5b9a\u7fa9="\u53f3\u952e\u4f7f\u7528\uff0c\u89d2\u8272\u529f\u52cb\u7b49\u7ea7+1\uff08\u6700\u9ad8\u0032\u0030\u7ea7\uff09\u3002" '
     '\u53ef\u5806\u758a="\u662f" \u53ef\u4f7f\u7528="\u662f" />'
 )
 
@@ -367,10 +368,19 @@ def _asegurar_bak(ruta: pathlib.Path) -> pathlib.Path:
 
 
 def _parchear_item9_xml_bytes(xml_bytes: bytes) -> bytes:
-    """Inserta el item 83266 (Rank Promotion Medal) en item9.xml si no esta."""
+    """Inserta la medalla custom en item9.xml si su ID libre no existe."""
     txt = xml_bytes.decode('utf-8', errors='ignore')
-    if '\u7de8\u865f="83266"' in txt:
-        return xml_bytes
+    patron = re.compile(
+        r'<\u9053\u5177\b[^>]*?\u7de8\u865f="%d"[^>]*?/>' % ID_MEDALLA_RANGO)
+    existente = patron.search(txt)
+    if existente:
+        tag = existente.group(0)
+        reparado = re.sub(
+            r'(\u7269\u54c1\u985e\u5225=")[^"]*(")',
+            r'\g<1>' + '\u7d93\u9a57\u5377' + r'\g<2>', tag, count=1)
+        if reparado == tag:
+            return xml_bytes
+        return txt.replace(tag, reparado, 1).encode('utf-8')
     objetivo = '    <\u9053\u5177 />'
     if objetivo in txt:
         txt = txt.replace(objetivo, LINEA_XML_MEDALLA, 1)
@@ -454,11 +464,35 @@ def _parchear_activityurl_xml_bytes(xml_bytes: bytes) -> bytes:
     return txt.encode('utf-8')
 
 
+def _insertar_fila_item_xml(con, tabla, fila):
+    """Inserta/reemplaza una fila XML en su tabla de content.db."""
+    columnas = {r[1] for r in con.execute(f'pragma table_info("{tabla}")')}
+    alias = {'重量': 'weight', '價格': 'price', 'HP': 'hp', 'MP': 'mp'}
+    valores = {}
+    for clave, valor in fila.items():
+        columna = alias.get(clave, clave)
+        if columna in columnas and valor is not None:
+            valores[columna] = str(valor)
+    ident = str(fila.get('編號') or fila.get('编号') or valores.get('id') or '')
+    if not ident.isdigit():
+        return False
+    valores['id'] = ident
+    nombres = list(valores)
+    sql = ('INSERT OR REPLACE INTO "%s" (%s) VALUES (%s)'
+           % (tabla, ', '.join('"%s"' % c for c in nombres),
+              ', '.join('?' for _ in nombres)))
+    con.execute(sql, [valores[c] for c in nombres])
+    return True
+
+
 def registrar_medalla_en_servidor():
-    """Asegura que el item 83266 exista en content.db, extracted_paks y client_tables.json."""
-    # 1. extracted_paks/update26/setting/eng/item9.xml
-    f_xml = RAIZ_PROYECTO / 'extracted_paks' / 'update26' / 'setting' / 'eng' / 'item9.xml'
-    if f_xml.exists():
+    """Asegura que la medalla custom 89992 exista en las tablas del servidor."""
+    import house_services
+
+    # 1. La item9.xml del idioma y update vigentes.
+    f_xml = house_services.ruta_tabla('item9.xml')
+    fila_83266 = house_services.xml_rows('item9.xml').get(83266) or {}
+    if f_xml is not None and f_xml.exists():
         try:
             orig = f_xml.read_bytes()
             nuevo = _parchear_item9_xml_bytes(orig)
@@ -472,26 +506,48 @@ def registrar_medalla_en_servidor():
     if db_path.exists():
         try:
             con = sqlite3.connect(db_path)
-            cur = con.execute('SELECT id FROM item9 WHERE id = ?', ('83266',)).fetchone()
-            if not cur:
+            previo = con.execute(
+                'SELECT "\u57fa\u672c\u540d\u7a31", "\u539f\u578b\u4ecb\u9762" '
+                'FROM item9 WHERE id=?', ('83266',)).fetchone()
+            if previo and str(previo[1] or '') == '8921':
+                con.execute('DELETE FROM item9 WHERE id=?', ('83266',))
+                if fila_83266:
+                    _insertar_fila_item_xml(con, 'item9', fila_83266)
+                log.info('item9 83266 restaurado desde XML (机兵蛋)')
+            fila_custom = {
+                '編號': str(ID_MEDALLA_RANGO),
+                '原型介面': '8921',
+                '基本名稱': '晋升勋章',
+                '物品類別': '經驗卷',
+                '重量': '1',
+                '價格': '100',
+                '收購價格': '10',
+                '動態資料1': '3',
+                '動態資料2': '1',
+                'log等級': '30',
+                '說明定義': '右键使用，角色功勋等级+1（最高20级）。',
+                '可堆疊': '是',
+                '可使用': '是',
+                '_pak': 'update29',
+            }
+            if firma_no_existe := not con.execute(
+                    'SELECT 1 FROM item9 WHERE id=?',
+                    (str(ID_MEDALLA_RANGO),)).fetchone():
+                _insertar_fila_item_xml(con, 'item9', fila_custom)
+            else:
+                # Versiones anteriores escribieron la categoria en
+                # simplificado. El servidor reconoce los vales por el valor
+                # tradicional 經驗卷, tambien con el cliente GB.
                 con.execute(
-                    'INSERT INTO item9 (id, "\u539f\u578b\u4ecb\u9762", "\u57fa\u672c\u540d\u7a31", '
-                    '"\u7269\u54c1\u985e\u5225", weight, price, "\u6536\u8cfc\u50f9\u683c", '
-                    '"\u52d5\u614b\u8cc7\u65991", "\u52d5\u614b\u8cc7\u65992", "log\u7b49\u7d1a", '
-                    '"\u8aaa\u660e\u5b9a\u7fa9", "\u53ef\u5806\u758a", "\u53ef\u4f7f\u7528", _pak) '
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    (
-                        '83266', '8921', 'Rank Promotion Medal', '\u7d93\u9a57\u5377',
-                        '1', '100', '10', '3', '1', '30',
-                        "Right click to use and automatically promote your character's Rank by +1 level.",
-                        '\u662f', '\u662f', 'update26'
-                    )
-                )
-                con.commit()
-                log.info("Item 83266 (Rank Promotion Medal) registrado en corpus/content.db")
+                    'UPDATE item9 SET "物品類別"=? WHERE id=?',
+                    ('經驗卷', str(ID_MEDALLA_RANGO)))
+            con.commit()
             con.close()
+            if firma_no_existe:
+                log.info('Item %s (晋升勋章) registrado en content.db',
+                         ID_MEDALLA_RANGO)
         except Exception as e:
-            log.warning(f"No se pudo registrar 83266 en content.db: {e}")
+            log.warning(f"No se pudo registrar {ID_MEDALLA_RANGO} en content.db: {e}")
 
     # 3. server/plantillas/client_tables.json
     f_json = pathlib.Path(__file__).parent / 'plantillas' / 'client_tables.json'
@@ -499,9 +555,18 @@ def registrar_medalla_en_servidor():
         try:
             raw = json.loads(f_json.read_text(encoding='utf-8'))
             nombres = raw.get('item_names')
-            if isinstance(nombres, dict) and '83266' not in nombres:
-                nombres['83266'] = 'Rank Promotion Medal'
-                f_json.write_text(json.dumps(raw, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+            cambiado = False
+            if isinstance(nombres, dict):
+                if nombres.get('83266') in ('Rank Promotion Medal', '晋升勋章'):
+                    nombres.pop('83266', None)
+                    cambiado = True
+                if nombres.get(str(ID_MEDALLA_RANGO)) != '晋升勋章':
+                    nombres[str(ID_MEDALLA_RANGO)] = '晋升勋章'
+                    cambiado = True
+            if cambiado:
+                f_json.write_text(json.dumps(
+                    raw, ensure_ascii=False, separators=(',', ':')),
+                    encoding='utf-8')
         except Exception:
             pass
 
@@ -587,6 +652,7 @@ def actualizar_pak_cliente(pak_path: pathlib.Path, reemplazos: dict) -> bool:
 
     salida = bytes(cuerpo_datos) + b'OD\x05\x06' + bytes(cd_comp) + bytes(nuevo_eocd)
     pak_path.write_bytes(salida)
+    _DIRECTORIO_PAK_CACHE.clear()
     log.info(f"Actualizado {pak_path.name}: {list(pendientes.keys())}")
     return True
 
@@ -615,6 +681,86 @@ def _extraer_archivo_pak(pak_path: pathlib.Path, nombre_buscado: str) -> bytes:
             return zlib.decompress(data[lhoff : lhoff + csize], -15)
         off += 46 + fn_len + ex_len + cm_len
     return b''
+
+
+_DIRECTORIO_PAK_CACHE = {}
+
+
+def _clave_cache_pak(pak_path: pathlib.Path):
+    try:
+        st = pak_path.stat()
+        return str(pak_path).lower(), st.st_size, st.st_mtime_ns
+    except OSError:
+        return str(pak_path).lower(), 0, 0
+
+
+def _directorio_pak(pak_path: pathlib.Path):
+    """Lista barata y cacheada del indice de un pak, sin releerlo por archivo."""
+    clave = _clave_cache_pak(pak_path)
+    if clave in _DIRECTORIO_PAK_CACHE:
+        return _DIRECTORIO_PAK_CACHE[clave]
+    try:
+        import paks_cliente
+        entradas = paks_cliente._directorio(pak_path.read_bytes())
+    except Exception:
+        entradas = []
+    _DIRECTORIO_PAK_CACHE[clave] = entradas
+    return entradas
+
+
+def _paks_cliente_ordenados(ruta_cli: pathlib.Path):
+    import paks_cliente
+    paks = [p for p in ruta_cli.glob('*')
+            if p.is_file() and p.suffix.lower() == '.pak'
+            and paks_cliente.numero(p.name) >= -1]
+    return sorted(paks, key=lambda p: paks_cliente.numero(p.name))
+
+
+def _carpeta_idioma_cliente() -> str:
+    """Carpeta SETTING usada por el cliente chino configurado."""
+    import house_services
+    return {'gb': 'GB', 'big5': 'BIG5', 'eng': 'ENG'}.get(
+        house_services.idioma_tabla(), 'GB')
+
+
+def _archivo_vigente_cliente(ruta_cli: pathlib.Path, nombre: str):
+    """(pak, ruta interna) vigente para el cliente, o (None, '')."""
+    idioma = _carpeta_idioma_cliente()
+    objetivo = nombre.upper()
+    candidatos = []
+    if idioma != 'ENG':
+        candidatos.append(rf'SETTING\{idioma}\{objetivo}')
+    for alt in ('GB', 'BIG5', 'ENG'):
+        if alt != idioma:
+            candidatos.append(rf'SETTING\{alt}\{objetivo}')
+    candidatos.append(rf'SETTING\{objetivo}')
+    for pak in reversed(_paks_cliente_ordenados(ruta_cli)):
+        indice = {nombre_pak.upper(): nombre_pak
+                  for nombre_pak, _crc, _csize, _usize, _lhoff
+                  in _directorio_pak(pak)}
+        for candidato in candidatos:
+            if candidato in indice:
+                return pak, indice[candidato]
+    return None, ''
+
+
+def _leer_archivo_cliente(ruta_cli, nombre, cache=None):
+    """Extrae la version vigente; intenta primero el .bak original."""
+    pak, ruta_interna = _archivo_vigente_cliente(ruta_cli, nombre)
+    if pak is None:
+        return None, '', b''
+    fuente = pak.with_name(pak.name + '.bak')
+    if not fuente.exists():
+        fuente = pak
+    clave = (str(fuente).lower(), ruta_interna.upper())
+    if cache is not None and clave in cache:
+        return pak, ruta_interna, cache[clave]
+    raw = _extraer_archivo_pak(fuente, ruta_interna)
+    if not raw and fuente != pak:
+        raw = _extraer_archivo_pak(pak, ruta_interna)
+    if cache is not None:
+        cache[clave] = raw
+    return pak, ruta_interna, raw
 
 
 def _obtener_decorado_archivo(nombre_archivo: str) -> bytes:
@@ -695,8 +841,7 @@ def _restaurar_sombra_totems_obd_bytes(raw: bytes) -> bytes:
 
 
 def aplicar_modo_estacion(modo: str = None) -> str:
-    """Aplica la estacion en Lyceum, las cuatro ciudades y Palm Base,
-    y el item custom 83266 en el cliente local."""
+    """Aplica la estacion y los parches al cliente, usando su pak vigente."""
     registrar_medalla_en_servidor()
     modo_Norm = (modo or getattr(_cf, 'MODO_ESTACION', 'normal') or 'normal').strip().lower()
     if modo_Norm not in CONFIG_ESTACION:
@@ -704,51 +849,50 @@ def aplicar_modo_estacion(modo: str = None) -> str:
     _cf.MODO_ESTACION = modo_Norm
 
     ruta_cli = ruta_cliente()
-    if not ruta_cli.exists():
+    if not _parece_cliente(ruta_cli):
         return modo_Norm
-    pak26 = ruta_cli / 'update26.pak'
-    if not pak26.exists():
-        return modo_Norm
-    bak26 = _asegurar_bak(pak26)
     reemplazos = {}
+    cache = {}
+
+    def agregar(pak, ruta_pak, datos):
+        if pak is not None and datos:
+            reemplazos.setdefault(pak, {})[ruta_pak] = datos
 
     # Retirar el experimento de sombra, tambien si ya se aplico al cliente.
-    # No restaurar el .pak entero: conservar otras modificaciones locales.
-    raw_obd = _extraer_archivo_pak(pak26, r'SETTING\SERVER.OBD')
+    pak, ruta_pak, raw_obd = _leer_archivo_cliente(
+        ruta_cli, 'server.obd', cache)
     if raw_obd:
         patched_obd = _restaurar_sombra_totems_obd_bytes(raw_obd)
         if patched_obd != raw_obd:
-            reemplazos[r'SETTING\SERVER.OBD'] = patched_obd
+            agregar(pak, ruta_pak, patched_obd)
 
     # Tablas de items: conservar el consumible custom y permitir vender a NPC
     # el equipo ligado de recompensa sin volverlo comerciable entre jugadores.
     for numero in range(1, 10):
         nombre = 'item.xml' if numero == 1 else f'item{numero}.xml'
-        ruta_pak = rf'SETTING\ENG\{nombre.upper()}'
-        f_item = (RAIZ_PROYECTO / 'extracted_paks' / 'update26' /
-                  'setting' / 'eng' / nombre)
-        raw_item = (f_item.read_bytes() if f_item.exists()
-                    else _extraer_archivo_pak(
-                        bak26 if bak26.exists() else pak26, ruta_pak))
+        pak, ruta_pak, raw_item = _leer_archivo_cliente(
+            ruta_cli, nombre, cache)
         if not raw_item:
             continue
         if numero == 9:
             raw_item = _parchear_item9_xml_bytes(raw_item)
         raw_item = _parchear_equipo_ligado_vendible_xml_bytes(raw_item)
-        reemplazos[ruta_pak] = raw_item
+        agregar(pak, ruta_pak, raw_item)
 
-    # La estacion en stage.xml: se parte SIEMPRE del original del .bak
-    raw_stage = _extraer_archivo_pak(bak26 if bak26.exists() else pak26,
-                                     r'SETTING\ENG\STAGE.XML')
+    # La estacion en stage.xml, partiendo del original del .bak.
+    pak, ruta_pak, raw_stage = _leer_archivo_cliente(
+        ruta_cli, 'stage.xml', cache)
     if raw_stage:
-        reemplazos[r'SETTING\ENG\STAGE.XML'] = _parchear_stage_xml(raw_stage, modo_Norm)
+        agregar(pak, ruta_pak, _parchear_stage_xml(raw_stage, modo_Norm))
 
     # Angel Pass y Event News, tambien desde el original del .bak.
-    for ruta_pak, parche in ((r'SETTING\BATTLEPASS.XML', _parchear_battlepass_xml_bytes),
-                             (r'SETTING\ENG\ACTIVITYURL.XML', _parchear_activityurl_xml_bytes)):
-        raw = _extraer_archivo_pak(bak26 if bak26.exists() else pak26, ruta_pak)
+    for nombre, parche in (
+            ('battlepass.xml', _parchear_battlepass_xml_bytes),
+            ('activityurl.xml', _parchear_activityurl_xml_bytes)):
+        pak, ruta_pak, raw = _leer_archivo_cliente(
+            ruta_cli, nombre, cache)
         if raw:
-            reemplazos[ruta_pak] = parche(raw)
+            agregar(pak, ruta_pak, parche(raw))
 
     # Los mapas de decoracion van sueltos en map\, que el cliente lee antes que los paks
     dir_map = ruta_cli / 'map'
@@ -779,11 +923,12 @@ def aplicar_modo_estacion(modo: str = None) -> str:
     except Exception as e:
         log.warning(f'Error gestionando mapas en {dir_map}: {e}')
 
-    if reemplazos:
+    for pak, cambios in reemplazos.items():
         try:
-            actualizar_pak_cliente(pak26, reemplazos)
+            actualizar_pak_cliente(pak, cambios)
         except Exception as e:
-            log.warning(f"No se pudo actualizar {pak26} (quiza el juego esta abierto): {e}")
+            log.warning(f"No se pudo actualizar {pak} "
+                        f"(quiza el juego esta abierto): {e}")
     return modo_Norm
 
 
@@ -1226,7 +1371,7 @@ TEXTOS = {
         'abiertas': 'abiertas',
         'lanzar': 'Abrir',
         'pie1': 'Flechas y bolitas infinitas activas',
-        'pie2': 'Rank Promotion Medal (ID 83266) disponible (+1 Rango por uso)',
+        'pie2': '晋升勋章 (ID 89992): 右键使用，功勋等级 +1',
         'temporadas': ['Normal (Clasico)', 'Navidad (Nieve)', 'Halloween',
             'Sakura (Primavera)', 'Verano (Matsuri)'],
     },
@@ -1239,7 +1384,7 @@ TEXTOS = {
         'abiertas': 'opened',
         'lanzar': 'Launch',
         'pie1': 'Infinite arrows and pellets enabled',
-        'pie2': 'Rank Promotion Medal (ID 83266) available (+1 Rank per use)',
+        'pie2': 'Promotion Medal (ID 89992): right-click for +1 Rank',
         'temporadas': ['Normal (Classic)', 'Christmas (Snow)', 'Halloween',
             'Sakura (Spring)', 'Summer (Matsuri)'],
     },
@@ -1324,36 +1469,27 @@ _RE_EXCLUSION = re.compile(r'\s*互斥\d+="[^"]*"')
 
 def quitar_exclusion_ramas() -> int:
     """Deja skill.xml sin reglas de exclusion. Devuelve cuantas quito."""
-    # La plantilla ya viene sin exclusiones y es lo unico que viaja en el
-    # repo: extracted_paks no esta publicado.
-    plantilla = pathlib.Path(__file__).parent / 'plantillas' / 'skill_sin_exclusion.xml.zlib'
-    nuevo, cuantas = None, 0
-    if plantilla.exists():
-        try:
-            nuevo = zlib.decompress(plantilla.read_bytes()).decode('utf-8')
-            cuantas = 14
-        except Exception:
-            nuevo = None
-    if nuevo is None:
-        origen = None
-        for sub in ('UPDATE8', 'update', 'data1'):
-            f = RAIZ_PROYECTO / 'extracted_paks' / sub / 'setting' / 'eng' / 'skill.xml'
-            if f.exists():
-                origen = f
-                break
-        if origen is None:
+    ruta_cli = ruta_cliente()
+    carpeta = _carpeta_idioma_cliente().lower()
+    _pak, _ruta, raw = _leer_archivo_cliente(ruta_cli, 'skill.xml')
+    if not raw:
+        import house_services
+        origen = house_services.ruta_tabla('skill.xml')
+        if origen is None or not origen.exists():
             return 0
-        txt = origen.read_text(encoding='utf-8-sig', errors='ignore')
-        nuevo, cuantas = _RE_EXCLUSION.subn('', txt)
+        raw = origen.read_bytes()
+    txt = raw.decode('utf-8-sig', errors='ignore')
+    nuevo, cuantas = _RE_EXCLUSION.subn('', txt)
     if not cuantas:
         return 0
     try:
         import parche_cliente
-        parche_cliente.registrar(PAK_PARCHE, 'setting/eng', 'skill.xml', nuevo.encode('utf-8'))
+        parche_cliente.registrar(
+            PAK_PARCHE, f'setting/{carpeta}', 'skill.xml',
+            nuevo.encode('utf-8'))
     except Exception as e:
         log.warning('parche del launcher: %s' % e)
-    ruta_cli = ruta_cliente()
-    destino = ruta_cli / RUTA_SKILL_XML
+    destino = ruta_cli / 'setting' / carpeta / 'skill.xml'
     try:
         destino.parent.mkdir(parents=True, exist_ok=True)
         if destino.exists() and destino.read_text(encoding='utf-8', errors='ignore') == nuevo:
@@ -1386,46 +1522,79 @@ TABLAS_TEXTO = ('msg.xml', 'quest.xml', 'achievement.xml', 'crown.xml')
 
 
 def publicar_tablas_texto() -> int:
-    """Registra en el parche las tablas de extracted_paks/update26. Cuantas."""
-    d = RAIZ_PROYECTO / 'extracted_paks' / 'update26' / 'setting' / 'eng'
+    """Publica las tablas de texto del idioma actual. Devuelve cuantas."""
+    import house_services
     n = 0
     try:
         import parche_cliente
     except Exception as e:
         log.warning('parche del launcher: %s' % e)
-        return 0
+        parche_cliente = None
+    ruta_cli = ruta_cliente()
+    carpeta = _carpeta_idioma_cliente().lower()
+    destino = ruta_cli / 'setting' / carpeta
+    escribir_suelto = _parece_cliente(ruta_cli)
     for nombre in TABLAS_TEXTO:
-        f = d / nombre
-        if not f.exists():
+        f = house_services.ruta_tabla(nombre)
+        if f is None or not f.exists():
             continue
-        parche_cliente.registrar(PAK_PARCHE, 'setting/eng', nombre, f.read_bytes())
+        raw = f.read_bytes()
+        if parche_cliente is not None:
+            parche_cliente.registrar(
+                PAK_PARCHE, f'setting/{carpeta}', nombre, raw)
+        if escribir_suelto:
+            try:
+                archivo = destino / nombre
+                destino.mkdir(parents=True, exist_ok=True)
+                if not archivo.exists() or archivo.read_bytes() != raw:
+                    _asegurar_bak(archivo)
+                    archivo.write_bytes(raw)
+            except OSError as e:
+                log.warning('no se pudo escribir %s: %s' % (destino / nombre, e))
         n += 1
     return n
 
 
-RUTA_STRFILTER_XML = 'setting/eng/strfilter.xml'
-PAK_STRFILTER = 'update21.pak'
+def _limpiar_filtro_nombres(raw: bytes) -> bytes:
+    """Quita subcadenas que el cliente aplica sin sentido a nombres normales."""
+    txt = raw.decode('utf-8-sig', errors='ignore')
+
+    def limpiar(match):
+        etiqueta, valor = match.group(1), match.group(2)
+        valor_l = valor.lower()
+        if etiqueta in ('保留', '過濾', '过滤'):
+            if valor.isascii() and len(valor) <= 3 and valor_l not in (
+                    'gm', 'gamemaster', 'master', 'admin'):
+                return ''
+            if etiqueta in ('過濾', '过滤') and len(valor) <= 1:
+                return ''
+        return match.group(0)
+
+    return re.sub(r'<(保留|過濾|过滤)\s+文字="([^"]*)"\s*/>', limpiar,
+                  txt).encode('utf-8')
 
 
 def restaurar_filtro_nombres() -> bool:
-    """Deja suelto el strfilter.xml de UPDATE21.PAK. True si quedo puesto."""
+    """Deja suelto el filtro chino vigente, sin subcadenas demasiado amplias."""
     ruta_cli = ruta_cliente()
-    pak = next((p for p in ruta_cli.glob('*')
-                if p.name.lower() == PAK_STRFILTER), None)
+    pak, ruta_pak = _archivo_vigente_cliente(ruta_cli, 'strfilter.xml')
     if pak is None:
-        log.warning('no esta %s en %s; el filtro de nombres queda como venga'
-                    % (PAK_STRFILTER, ruta_cli))
+        log.warning('no hay strfilter.xml en los paks de %s; '
+                    'el filtro de nombres queda como venga', ruta_cli)
         return False
-    raw = _extraer_archivo_pak(pak, r'SETTING\ENG\STRFILTER.XML')
+    raw = _extraer_archivo_pak(pak, ruta_pak)
     if not raw:
-        log.warning('%s no trae setting/eng/strfilter.xml' % pak.name)
+        log.warning('%s no trae %s', pak.name, ruta_pak)
         return False
+    raw = _limpiar_filtro_nombres(raw)
+    carpeta = _carpeta_idioma_cliente().lower()
     try:
         import parche_cliente
-        parche_cliente.registrar(PAK_PARCHE, 'setting/eng', 'strfilter.xml', raw)
+        parche_cliente.registrar(
+            PAK_PARCHE, f'setting/{carpeta}', 'strfilter.xml', raw)
     except Exception as e:
         log.warning('parche del launcher: %s' % e)
-    destino = ruta_cli / RUTA_STRFILTER_XML
+    destino = ruta_cli / 'setting' / carpeta / 'strfilter.xml'
     try:
         if destino.exists() and destino.read_bytes() == raw:
             return True

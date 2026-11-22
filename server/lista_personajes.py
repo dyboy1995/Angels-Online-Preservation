@@ -134,7 +134,8 @@ def _ficha(buf, base, idx, p):
     struct.pack_into('<I', buf, base + 15, flags & 0xFFFFFFFF)
     # no-cero = la ranura tiene personaje (si no, abre el dialogo de creacion)
     struct.pack_into('<I', buf, base + 31, p.get('char_id', idx + 1) & 0xFFFFFFFF)
-    nom = str(p.get('nombre', '')).encode('ascii', 'replace')[:16]
+    import localizacion
+    nom = localizacion.codificar(str(p.get('nombre', '')), limite=16)
     buf[base + 35: base + 35 + len(nom)] = nom
     buf[base + 35 + len(nom)] = 0
     # HP y MP: el cliente muestra "actual / maximo". El campo entre ambos
@@ -173,7 +174,8 @@ def bloque_cuenta(personajes, ranuras=MAX_RANURAS, subcanal=2,
                   cuenta='', srv_datos=(0, 0, 0)) -> bytes:
     """Devuelve el cuerpo del sub-mensaje 0x0000 (sin el opcode)."""
     a = bytearray(TAM_CUENTA)
-    nc = str(cuenta).encode('ascii', 'replace')[:11]
+    import localizacion
+    nc = localizacion.codificar(str(cuenta), limite=11)
     a[OFF_CUENTA:OFF_CUENTA + len(nc)] = nc
     for k, v in enumerate(srv_datos[:3]):
         struct.pack_into('<I', a, OFF_SRV_DATOS + 4 * k, v)
@@ -229,5 +231,6 @@ def bloque_cuenta(personajes, ranuras=MAX_RANURAS, subcanal=2,
 
 def motd(texto: str) -> bytes:
     """Cuerpo del sub-mensaje 0x000C: [LE32 flags][LE32 largo][texto]."""
-    t = texto.encode('ascii', 'replace') + b'\x00'
+    import localizacion
+    t = localizacion.codificar(texto) + b'\x00'
     return struct.pack('<II', 0x69402978, len(t)) + t

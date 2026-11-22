@@ -11,6 +11,7 @@ import struct
 import time
 
 import minigame_rules as rules
+import localizacion
 
 _GAMES={}
 _PENDING={}
@@ -102,12 +103,20 @@ def _private(g,s,packet):
 def loaded(s):
     _prune();g=_game(s)
     if not g:return
-    records=b''.join(struct.pack('<I17s',p.personaje.char_id,p.personaje.nombre.encode('latin1','replace')[:16].ljust(17,b'\0')) for p in g.players)
+    records=b''.join(struct.pack(
+        '<I17s',p.personaje.char_id,
+        localizacion.codificar(
+            p.personaje.nombre,limite=16,legacy='latin1').ljust(17,b'\0'))
+        for p in g.players)
     s.enviar(_packet(3,struct.pack('<IIIH',g.ident,s.personaje.char_id,len(g.players),g.kind)+records))
     for target,packet in g.transcript:
         if target is None or target==_key(s):s.enviar(packet)
 def _open(g):
-    records=b''.join(struct.pack('<I17s',s.personaje.char_id,s.personaje.nombre.encode('latin-1','replace')[:16].ljust(17,b'\0')) for s in g.players)
+    records=b''.join(struct.pack(
+        '<I17s',s.personaje.char_id,
+        localizacion.codificar(
+            s.personaje.nombre,limite=16,legacy='latin-1').ljust(17,b'\0'))
+        for s in g.players)
     for s in g.players:
         s.enviar(_packet(3,struct.pack('<IIIH',g.ident,s.personaje.char_id,len(g.players),g.kind)+records))
 
@@ -252,7 +261,8 @@ def procesar(s,body,sessions):
         kind=struct.unpack_from('<H',raw)[0]
         if kind not in NAMES or not _access(s,kind):
             _notice(s,'Activate the corresponding game card before inviting another player.');return
-        name=raw[2:].split(b'\0',1)[0].decode('latin-1')
+        name=localizacion.decodificar(
+            raw[2:].split(b'\0',1)[0],legacy='latin-1')
         target=next((p for p in sessions if _live(p) and p is not s and p.personaje.nombre.casefold()==name.casefold()),None)
         existing=_game(s)
         can_expand=(existing is not None and kind==3 and existing.kind==3
@@ -263,7 +273,11 @@ def procesar(s,body,sessions):
         if chatrooms._blocked(s,target):return
         if _key(target) in _PENDING:return
         _PENDING[_key(target)]=(s,target,kind,time.time()+60,s.personaje,target.personaje,existing.ident if existing else None)
-        target.enviar(_packet(0,struct.pack('<I17sHI',s.personaje.char_id,s.personaje.nombre.encode('latin-1','replace')[:16].ljust(17,b'\0'),kind,60000)))
+        target.enviar(_packet(0,struct.pack(
+            '<I17sHI',s.personaje.char_id,
+            localizacion.codificar(
+                s.personaje.nombre,limite=16,legacy='latin-1').ljust(17,b'\0'),
+            kind,60000)))
         return
     if sub==1:
         if len(raw)!=5:return

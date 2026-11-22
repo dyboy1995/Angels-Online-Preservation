@@ -26,7 +26,11 @@ class TestLocalization(unittest.TestCase):
         self.catalog.write_text(json.dumps({
             'locale': 'zh_CN', 'npc': {'1894': '天使拜丘'},
             'monster': {'19': '史莱姆'}, 'item': {'73': '铜剑'},
-            'skill': {'9': '剑术'}, 'aliases': {'Sword': '剑术', 'Copper Sword': '铜剑'},
+            'skill': {'9': '剑术'},
+            'aliases': {
+                'Sword': '剑术', 'Copper Sword': '铜剑',
+                'Unmapped NPC': '未映射NPC',
+            },
         }), encoding='utf-8')
         environment = patch.dict(os.environ, {'AO_LOCALE': 'zh_CN', 'AO_LOCALE_FILE': str(self.catalog)})
         environment.start()
@@ -52,6 +56,13 @@ class TestLocalization(unittest.TestCase):
         translated = localizacion.paquete(original)
         self.assertEqual(translated[18:35].split(b'\0')[0].decode('gbk'), '史莱姆')
 
+    def test_unknown_npc_type_falls_back_to_the_packet_name_alias(self):
+        original = login._npc_spawn(
+            19, 65535, 'Unmapped NPC', (244, 30), klass=199)
+        translated = localizacion.paquete(original)
+        self.assertEqual(
+            translated[18:35].split(b'\0')[0].decode('gbk'), '未映射NPC')
+
     def test_gbk_truncation_never_splits_character(self):
         result = localizacion.codificar('A' + '中' * 12, limite=16)
         self.assertEqual(len(result), 15)
@@ -71,6 +82,9 @@ class TestLocalization(unittest.TestCase):
         with patch('misiones.nombre_item', return_value='Copper Sword'):
             self.assertEqual(app._nombre_item(73), 'Copper Sword')
             self.assertIn('铜剑'.encode('gbk'), clases.aviso(app._nombre_item(73)))
+        import misiones
+        self.assertEqual(misiones.nombre_item_en(73), 'Copper Sword')
+        self.assertEqual(app._nombre_item_en(73), 'Copper Sword')
 
     def test_outbound_paths_translate_world_only(self):
         original = login._npc_spawn(19, 1894, 'Angel Raphael', (244, 30), klass=199)
@@ -126,7 +140,7 @@ class TestRequestedRates(unittest.TestCase):
                 clock.now.return_value.weekday.return_value = day
                 self.assertEqual(configuracion.multiplicador_exp(), 1.0)
                 self.assertEqual(configuracion.multiplicador_skill_exp(), 100.0)
-                self.assertEqual(configuracion.multiplicador_drop(), 10.0)
+                self.assertEqual(configuracion.multiplicador_drop(), 3.0)
 
     def test_combat_consumes_configured_experience_rates(self):
         with patch.object(combate, '_datos', return_value={'exp': 35}):

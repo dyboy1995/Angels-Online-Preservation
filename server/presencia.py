@@ -187,7 +187,8 @@ def _spawn(ses):
     struct.pack_into('<I', b, 4, _su_spawn.estado(p, base=0))
     struct.pack_into('<I', b, OFF_X, tx)
     struct.pack_into('<I', b, OFF_Y, ty)
-    n = nombre.encode('ascii', 'replace')[:TAM_NOMBRE - 1]
+    import localizacion as _loc_pres
+    n = _loc_pres.codificar(nombre, limite=TAM_NOMBRE - 1)
     b[OFF_NOMBRE:OFF_NOMBRE + TAM_NOMBRE] = n + bytes(TAM_NOMBRE - len(n))
 
     # Apariencia base (5 bytes en offsets 55..59 segun sub_5E97F0 en Angel.exe)
@@ -251,7 +252,10 @@ def _spawn(ses):
             g_p = _grm_p.obtener_gremio_de(cid_p)
             if g_p:
                 b[113] = int(g_p.get('logo_id', 0) or 0) & 0xFF
-                g_nom = str(g_p.get('nombre', '')).encode('latin-1', 'replace')[:15] + b'\x00'
+                import localizacion as _loc_pres
+                g_nom = _loc_pres.codificar(
+                    str(g_p.get('nombre', '')), limite=15,
+                    legacy='latin-1') + b'\x00'
                 b[114:114 + len(g_nom)] = g_nom
     except Exception:
         pass
@@ -696,7 +700,9 @@ def paquetes_puesto(ses) -> tuple:
         import inventario as _iv_est
         estilo = _iv_est.estilo_puesto_de(getattr(ses, 'inventario', None))
     estilo = max(0, min(6, int(estilo or 0)))
-    hawk = (pv.get('hawk') or '').encode('latin-1', 'replace')[:48]
+    import localizacion
+    hawk = localizacion.codificar(
+        pv.get('hawk') or '', limite=48, legacy='latin-1')
     pkt_accion = struct.pack('<HIIBBH', 0x000A, eid, 0, 10, estilo, 0)
     pkt_hawk = struct.pack('<HIB', 0x0043, eid, 0) + hawk + b'\x00'
     return (pkt_accion, pkt_hawk)

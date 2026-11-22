@@ -242,6 +242,7 @@ def normalizar_nombre_npc(nom: str) -> str:
 
 _NPC_STAGE_MAP = None
 _ITEM_NAMES_CACHE = None
+_ITEM_NAMES_EN_CACHE = {}
 
 
 def stage_de_entidad(ent_id: int) -> int:
@@ -267,14 +268,22 @@ def nombre_item(item_id: int) -> str:
     """Nombre del item desde corpus/content.db con cache."""
     global _ITEM_NAMES_CACHE
     if _ITEM_NAMES_CACHE is None:
-        _ITEM_NAMES_CACHE = {
-            10: "FreshmanSabre",
-            83266: "Rank Promotion Medal",
-            78179: "Work ID",
-            78180: "Microcoin",
-        }
-    if item_id in _ITEM_NAMES_CACHE:
-        return _ITEM_NAMES_CACHE[item_id]
+        # Solo nombres propios que no dependen del XML. El resto se consulta
+        # primero en las tablas del cliente, tambien con locale chino.
+        _ITEM_NAMES_CACHE = {89992: "晋升勋章"}
+    try:
+        import localizacion
+        if localizacion.activa():
+            import house_services
+            for numero in range(1, 10):
+                tabla = 'item%s.xml' % ('' if numero == 1 else numero)
+                fila = house_services.xml_rows(tabla, include_big5=True).get(
+                    int(item_id))
+                if fila and fila.get('基本名稱'):
+                    _ITEM_NAMES_CACHE[item_id] = fila['基本名稱']
+                    return fila['基本名稱']
+    except Exception:
+        pass
     db = pathlib.Path(__file__).parent.parent / 'corpus' / 'content.db'
     if db.exists():
         try:
@@ -288,7 +297,56 @@ def nombre_item(item_id: int) -> str:
                 return r[0]
         except Exception:
             pass
+    if item_id in _ITEM_NAMES_CACHE:
+        return _ITEM_NAMES_CACHE[item_id]
     return f"Item{item_id}"
+
+
+def nombre_item_en(item_id: int) -> str:
+    """Nombre canonico/ingles de un item para reglas internas.
+
+    ``nombre_item`` devuelve el nombre visible del cliente (puede ser chino).
+    Nunca debe usarse para decidir recetas, mascotas o misiones: esos datos
+    contienen nombres ingleses. Esta variante conserva el nombre de la base
+    canonica y solo cae al texto visible cuando el item no existe alli.
+    """
+    iid = int(item_id or 0)
+    if iid in _ITEM_NAMES_EN_CACHE:
+        return _ITEM_NAMES_EN_CACHE[iid]
+    nombre = ''
+    db = pathlib.Path(__file__).parent.parent / 'corpus' / 'content.db'
+    if db.exists():
+        try:
+            import sqlite3
+            import inventario as _iv_en
+            con = sqlite3.connect(db)
+            try:
+                fila = _iv_en.fila_item(con, '"基本名稱"', iid)
+            finally:
+                con.close()
+            if fila and fila[0]:
+                nombre = str(fila[0]).strip()
+        except Exception:
+            pass
+    if not nombre or not nombre.isascii():
+        try:
+            import house_services as _hs_en
+            for numero in range(1, 10):
+                tabla = 'item%s.xml' % ('' if numero == 1 else numero)
+                for fila in _hs_en.xml_row_variants(
+                        tabla, iid, include_big5=True):
+                    candidato = str(fila.get('基本名稱') or '').strip()
+                    if candidato and candidato.isascii():
+                        nombre = candidato
+                        break
+                if nombre and nombre.isascii():
+                    break
+        except Exception:
+            pass
+    if not nombre:
+        nombre = nombre_item(iid)
+    _ITEM_NAMES_EN_CACHE[iid] = nombre
+    return nombre
 
 
 def _cargar_db():
@@ -1540,7 +1598,9 @@ def verificar_botin_mision(ses, npc_type: int, monster_name: str = None) -> list
             # Comprobar si el monstruo coincide con el item o la misión
             coincide = False
             etiqueta = etiquetas.get(int(iid))
-            etiqueta_es_objeto = bool(etiqueta) and _mismo_nombre(etiqueta, nombre_item(iid))
+            etiqueta_es_objeto = (
+                bool(etiqueta)
+                and _mismo_nombre(etiqueta, nombre_item_en(iid)))
             if npc_type and m_ids and npc_type in m_ids:
                 coincide = True
             elif npc_type and iid == npc_type:
@@ -1556,7 +1616,7 @@ def verificar_botin_mision(ses, npc_type: int, monster_name: str = None) -> list
             elif not en_su_mapa:
                 continue
             else:
-                item_nom = nombre_item(iid).lower()
+                item_nom = nombre_item_en(iid).lower()
                 if m_nom and (m_nom in item_nom or item_nom in m_nom):
                     coincide = True
                 elif m_nom and m_noms:

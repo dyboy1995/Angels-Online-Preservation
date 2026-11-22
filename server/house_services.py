@@ -1,5 +1,6 @@
 """House-specific client data. Read the latest IGG XML revision, never Global IDs."""
 import functools
+import os
 import pathlib
 import re
 import sqlite3
@@ -37,26 +38,154 @@ RESOURCES = {
     500029: (60176, (42, 22), 293),
 }
 
-@functools.lru_cache(maxsize=None)
-def xml_rows(name, include_big5=False):
-    candidates = []
-    for folder in (ROOT / 'extracted_paks').iterdir():
-        low = folder.name.lower()
-        match = re.fullmatch(r'update(\d*)', low)
-        if low != 'data1' and not match:
+def idioma_tabla():
+    """Idioma de las tablas que corresponde al cliente configurado.
+
+    Sin variables de entorno se usa ``big5``: es la extraccion completa que
+    viene con el proyecto y evita que herramientas o pruebas fuera de
+    ``start-local.ps1`` vean todas las tablas vacias. El servidor real fija
+    ``AO_LOCALE`` para elegir la variante del cliente.
+    """
+    locale = os.environ.get('AO_LOCALE', '').strip().lower().replace('-', '_')
+    protocolo = os.environ.get('AO_CLIENT_PROTOCOL', '').strip().lower()
+    if locale.startswith(('zh_cn', 'zh_sg')) or (
+            not locale and protocolo.startswith('cn-')):
+        return 'gb'
+    if locale.startswith(('zh_tw', 'zh_hk')):
+        return 'big5'
+    if locale:
+        return 'eng'
+    return 'big5'
+
+
+def _idiomas_tabla(include_big5, preferido):
+    """Idiomas de menor a mayor prioridad.
+
+    Siempre se conserva el ingles como respaldo. En un cliente chino la
+    variante china manda, pero las filas que no tradujo se completan desde
+    la otra tabla china y desde ``eng``/``setting``.
+    """
+    if preferido == 'gb':
+        orden = ['', 'eng', 'big5', 'gb']
+    elif preferido == 'big5':
+        orden = ['', 'eng', 'gb', 'big5']
+    elif preferido == 'eng':
+        orden = ['', 'gb', 'big5', 'eng']
+    elif include_big5:
+        orden = ['', 'big5', 'eng']
+    else:
+        orden = ['', 'eng']
+    return orden
+
+
+def _updates_extraidos():
+    raiz = ROOT / 'extracted_paks'
+    if not raiz.is_dir():
+        return []
+    updates = []
+    for carpeta in raiz.iterdir():
+        if not carpeta.is_dir():
             continue
-        order = -1 if low == 'data1' else int(match.group(1) or 0)
-        locales = (((None, 0), ('big5', 1), ('eng', 2)) if include_big5
-                   else ((None, 0), ('eng', 2)))
-        for locale, priority in locales:
-            path = folder / 'setting' / ((locale + '/') if locale else '') / name
-            if path.is_file():
-                candidates.append((order, priority, path))
-    if not candidates:
-        return {}
-    path = max(candidates, key=lambda x: (x[0], x[1]))[2]
-    return {int(e.get('編號')): dict(e.attrib)
-            for e in ET.parse(path).getroot() if str(e.get('編號', '')).isdigit()}
+        low = carpeta.name.lower()
+        if low == 'data1':
+            updates.append((-1, carpeta))
+            continue
+        match = re.fullmatch(r'update(\d*)', low)
+        if match:
+            updates.append((int(match.group(1) or 0), carpeta))
+    return sorted(updates, key=lambda item: item[0])
+
+
+def rutas_tabla(name, include_big5=False):
+    """Rutas de tabla de menor a mayor prioridad, una por idioma.
+
+    Se toma la ultima version de cada idioma. Asi una tabla china se puede
+    completar con las filas de la otra variante sin que una copia antigua
+    pise los datos del update mas reciente.
+    """
+    preferido = idioma_tabla()
+    candidatos = []
+    updates = _updates_extraidos()
+    for idioma in _idiomas_tabla(include_big5, preferido):
+        for orden, carpeta in reversed(updates):
+            base = carpeta / 'setting'
+            if idioma:
+                base = base / idioma
+            ruta = base / name
+            if ruta.is_file():
+                candidatos.append(ruta)
+                break
+    return candidatos
+
+
+def ruta_tabla(name, include_big5=False):
+    """Ruta de mayor prioridad para publicar una tabla al cliente."""
+    rutas = rutas_tabla(name, include_big5=include_big5)
+    return rutas[-1] if rutas else None
+
+
+@functools.lru_cache(maxsize=None)
+def _xml_rows_merge(name, include_big5, preferido):
+    resultado = {}
+    for ruta in rutas_tabla(name, include_big5=include_big5):
+        try:
+            for elemento in ET.parse(ruta).getroot():
+                crudo = elemento.get('編號') or elemento.get('编号')
+                if crudo is None or not str(crudo).strip().isdigit():
+                    continue
+                fila = resultado.setdefault(int(crudo), {})
+                fila.update(elemento.attrib)
+        except (OSError, ET.ParseError):
+            continue
+    return resultado
+
+
+def xml_rows(name, include_big5=False):
+    """Filas XML del idioma del cliente, completadas desde la otra variante.
+
+    La fusion es por atributo: por ejemplo ``item9.xml`` en ``gb`` no trae
+    1.112 filas que si existen en ``big5`` y que el servidor necesita para
+    recetas, mascotas y objetos antiguos. Se conservan esas filas y, en las
+    filas compartidas, se usa el texto chino preferido sin perder columnas
+    que la traduccion no repite.
+    """
+    return _xml_rows_merge(name, bool(include_big5), idioma_tabla())
+
+
+@functools.lru_cache(maxsize=None)
+def _xml_row_variants(name, identifier, include_big5, preferido):
+    """Todas las versiones de una fila, de menor a mayor prioridad.
+
+    Algunas traducciones omiten lineas de la descripcion que el servidor
+    necesita para calcular efectos (por ejemplo, la mejora del cuarto
+    intento en la bendicion de Eilian). Conservar las variantes permite
+    usar la fila china para mostrar y la big5/inglesa como respaldo
+    semantico sin pisar el texto visible.
+    """
+    filas = []
+    for ruta in rutas_tabla(name, include_big5=include_big5):
+        try:
+            for elemento in ET.parse(ruta).getroot():
+                crudo = elemento.get('編號') or elemento.get('编号')
+                if crudo is not None and int(crudo) == int(identifier):
+                    filas.append(dict(elemento.attrib))
+        except (OSError, ET.ParseError, TypeError, ValueError):
+            continue
+    return tuple(filas)
+
+
+def xml_row_variants(name, identifier, include_big5=False):
+    return _xml_row_variants(name, int(identifier), bool(include_big5),
+                             idioma_tabla())
+
+
+def invalidar_tablas():
+    """Limpia la cache compartida; util al cambiar AO_LOCALE en pruebas."""
+    _xml_rows_merge.cache_clear()
+    _xml_row_variants.cache_clear()
+
+
+xml_rows.cache_clear = invalidar_tablas
 
 
 @functools.lru_cache(maxsize=None)
@@ -78,8 +207,10 @@ def monster_identity(identifier):
 @functools.lru_cache(maxsize=1)
 def mercenaries():
     return sorted((dict(row, id=ident) for ident, row in xml_rows('monster.xml').items()
-                   if row.get('名稱', '').lower().startswith('mercenary')
-                   and row.get('名稱', '').lower() != 'mercenary brett'),
+                   if row.get('名稱', '').strip().lower().startswith(
+                       ('mercenary', '\u50ad\u5175', '\u4f63\u5175'))
+                   and 'brett' not in row.get('名稱', '').lower()
+                   and '\u5e03\u96f7\u7279' not in row.get('名稱', '')),
                   key=lambda row: (int(row.get('等級') or 1), -row['id']))
 
 def mercenary_for(player_level):
@@ -121,14 +252,19 @@ _DYNAMIC_2 = '\u52d5\u614b\u8cc7\u65992'
 
 @functools.lru_cache(maxsize=1)
 def capture_eggs():
-    """Released Poke Eggs and their XML capture strength."""
+    """Released Poke Eggs and their XML capture strength.
+
+    The row is identified by its structural fields, not by ``基本名稱``.
+    Chinese clients translate this name (for example ``抓寵空蛋`` or
+    ``抓宠空蛋``), so comparing it with the English ``Poke Egg`` made the
+    whole capture system disappear under AO_LOCALE=zh_CN.
+    """
     result = {}
     for i in range(1, 10):
         rows = xml_rows('item%s.xml' % (i if i > 1 else ''))
         for ident, row in rows.items():
             if (row.get(_ITEM_CATEGORY) != _EMPTY_CAPTURE_EGG
-                    or str(row.get(_USE_FORMULA) or '') != '19'
-                    or row.get(_ITEM_NAME) != 'Poke Egg'):
+                    or str(row.get(_USE_FORMULA) or '') != '19'):
                 continue
             try:
                 result[ident] = int(row.get(_DYNAMIC_1) or 0)
@@ -150,8 +286,7 @@ def capture_egg_animation_types():
         rows = xml_rows('item%s.xml' % (i if i > 1 else ''))
         for ident, row in rows.items():
             if (row.get(_ITEM_CATEGORY) != _EMPTY_CAPTURE_EGG
-                    or str(row.get(_USE_FORMULA) or '') != '19'
-                    or row.get(_ITEM_NAME) != 'Poke Egg'):
+                    or str(row.get(_USE_FORMULA) or '') != '19'):
                 continue
             try:
                 result[ident] = int(row.get(_DYNAMIC_2) or 197)
@@ -263,22 +398,39 @@ def clean_bonus(cleanliness):
 
 def blessing_profile(house_level):
     tier = 4 if house_level >= 15 else 3 if house_level >= 12 else 2 if house_level >= 9 else 1
-    row = xml_rows('magic.xml')[2291 + tier]
+    magic_id = 2291 + tier
+    row = xml_rows('magic.xml')[magic_id]
     # magic.xml durations are minutes. No EXP bonus exists on these spells.
-    result = {'magic_id': 2291 + tier, 'tier': tier,
+    result = {'magic_id': magic_id, 'tier': tier,
               'nombre': row['名稱'], 'duration_seconds': int(row['持續時間']) * 60}
-    desc = row.get('說明', '')
+    descripciones = [fila.get('說明', '') for fila in
+                     xml_row_variants('magic.xml', magic_id)]
+    descripciones.append(row.get('說明', ''))
+    desc = '\n'.join(descripciones)
     enhance = re.search(r'4th time.*?by (\d+)%', desc)
+    if not enhance:
+        salto = re.search(
+            r'(?:強化|强化)第\s*4\s*次.*?(?:從|从)\s*(\d+)%\s*'
+            r'(?:上升到|上升至|提高到)\s*(\d+)%', desc)
+        if salto:
+            result['enhance_fourth_pct'] = (
+                int(salto.group(2)) - int(salto.group(1)))
     pierce = re.search(r'first hole.*?by (\d+)%', desc)
+    if not pierce:
+        pierce = re.search(r'打孔第一孔.*?(?:上升|提高)\s*(\d+)%', desc)
     lucky = re.search(r'(\d+)% chance to add', desc)
+    if not lucky:
+        lucky = re.search(r'(?:幸運錘|幸运锤).*?(\d+)%', desc)
+    if enhance and 'enhance_fourth_pct' not in result:
+        result['enhance_fourth_pct'] = int(enhance.group(1))
     for key, match in [('enhance_fourth_pct', enhance), ('pierce_first_pct', pierce),
                        ('lucky_extra_pct', lucky)]:
-        if match:
+        if match and key not in result:
             result[key] = int(match.group(1))
     return result
 
 def recipe(ident):
-    return xml_rows('make.xml').get(int(ident))
+    return xml_rows('make.xml', include_big5=True).get(int(ident))
 
 
 def resource_for(entity_id, player_level):

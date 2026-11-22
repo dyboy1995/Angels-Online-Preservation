@@ -71,7 +71,7 @@ MALL = RAIZ / 'server' / 'plantillas' / 'item_mall.json'
 # 10->59). Se redondea a la terminacion en 9 que usa IGG.
 FACTOR = 13
 # Ids de producto propios en un hueco libre de IGG (34022..39000). TIENE que
-# ser < 40001: el 0x005F del cliente (REA FUN_00620e80) guarda cada producto en
+# ser < 40001: el 0x005F del cliente (REA FUN_0061f700) guarda cada producto en
 # una tabla indexada por id y descarta id >= 0x9C41 -- y como solo avanza el
 # puntero en los aceptados, todo lo que viene detras se pierde. Con 50000 no
 # salia ni un producto de Taiwan.

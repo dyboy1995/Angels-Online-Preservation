@@ -168,6 +168,10 @@ def _datos(npc_type: int):
                 mid = int(d['id'])
                 _MON[mid] = {
                     'nombre': d.get('name') or '',
+                    # El nombre de la regla no cambia con el idioma. La IA,
+                    # las cadencias y las tablas de botin comparan este valor;
+                    # 'nombre' queda para lo que ve el cliente.
+                    'nombre_en': d.get('name') or '',
                     'hp': _n(d.get('hp')) or 1,
                     'atk': _n(d.get('atk_avg')),
                     'var': _n(d.get('atk_var')),
@@ -205,6 +209,15 @@ def _datos(npc_type: int):
                     'rotten_atk': _n(d.get('腐蝕攻擊')),
                     'rotten_prob': _n(d.get('腐蝕機率')),
                 }
+                try:
+                    import localizacion
+                    if localizacion.activa():
+                        import house_services
+                        fila = house_services.xml_rows('monster.xml').get(mid)
+                        if fila and fila.get('名稱'):
+                            _MON[mid]['nombre'] = fila['名稱']
+                except Exception:
+                    pass
     return _MON.get(npc_type)
 
 
@@ -546,6 +559,7 @@ class Monstruo:
             'hp': 50, 'atk': 5, 'var': 1, 'def': 0,
             'atk_range': 1, 'proj_ef': 0, 'move_speed': 50, 'move_range': 6
         }
+        self.nombre_regla = str(d.get('nombre_en') or nombre or '')
         self.hp_max = d['hp']
         self.hp = d['hp']
         self.atk = d['atk']
@@ -560,7 +574,7 @@ class Monstruo:
         self.move_range = d.get('move_range', 6)
         self.agro = d.get('agro', 0)
         # Las Lilys no se mueven de su lugar pero atacan a distancia como arqueros
-        self.es_estatico = ('lily' in nombre.lower() or self.move_speed == 0)
+        self.es_estatico = ('lily' in self.nombre_regla.lower() or self.move_speed == 0)
         self.muerto_en = None
         self.vida_combate = 0
         self.en_combate_con = None
@@ -671,7 +685,7 @@ class Monstruo:
             dano_elem = ef.get('elem_dmg', 0)
             self.sangra_hp = abs(ef['hp_tick']) + dano_elem
             self.sangra_ultimo = ahora
-            nom = ef.get('nombre', '').lower()
+            nom = (ef.get('nombre_en') or ef.get('nombre') or '').lower()
             return 'veneno' if ('poison' in nom or ef.get('estado') == '閃綠色') else 'sangrado'
         if ef.get('vel_mov', 0) < 0:
             self.lento_hasta = max(self.lento_hasta, fin)
@@ -1340,6 +1354,8 @@ def datos_magia(magic_id: int) -> dict:
     if d:
         try:
             res['nombre'] = d.get('名稱') or d.get('name') or ''
+            res['nombre_en'] = d.get('name_en') or d.get('name') or ''
+            res['desc_en'] = d.get('desc_en') or d.get('desc') or ''
             def _num(val, default=0):
                 try: return int(float(val)) if val is not None and str(val).strip() else default
                 except (ValueError, TypeError): return default
@@ -1428,7 +1444,8 @@ def datos_magia(magic_id: int) -> dict:
                 res['cura_tope_pct'] = _num(d.get('動態參數3'), 100)
 
             target = str(d.get('對象') or '')
-            desc = str(d.get('desc') or d.get('說明') or '')
+            desc = '\n'.join(str(v) for v in (
+                d.get('desc_en'), d.get('desc'), d.get('說明')) if v)
             act = str(d.get('施展動作') or '')
             res['accion'] = act
             # magic.xml distingue "施法動作" (cast) de "攻擊動作"
@@ -1437,7 +1454,8 @@ def datos_magia(magic_id: int) -> dict:
             res['target'] = target
             res['area'] = _num(d.get('範圍'), 0)
             res['es_terreno'] = (target == '地面')
-            nom_l = res['nombre'].lower()
+            nom_l = '\n'.join(str(v) for v in (
+                d.get('name_en'), d.get('名稱'), d.get('name')) if v).lower()
             desc_l = desc.lower()
             res['es_self_aoe'] = (target == '自己' and res['area'] > 0 and (d.get('攻擊型') == '是' or 'trap' in nom_l or 'trap' in desc_l))
             # AREA ALREDEDOR DEL OBJETIVO: los de ataque que se lanzan a un
@@ -1565,7 +1583,7 @@ def datos_magia(magic_id: int) -> dict:
             # Los Skeletal Resurrection llevan en 動態參數2 un ID DE HECHIZO
             # (16767 y siguientes), no un porcentaje, asi que se descartan los
             # valores que no parezcan tanto por ciento.
-            if 'kills the target' in str(d.get('說明') or ''):
+            if 'kills the target' in desc_l or '擊殺目標' in desc or '击杀目标' in desc:
                 _p1 = _num(d.get('動態參數1'), 0)
                 _p2 = _num(d.get('動態參數2'), 0)
                 if 0 < _p1 <= 100:
@@ -1937,13 +1955,30 @@ STATS_INVOCACIONES_XML = {
 }
 
 
+def _nombre_monstruo_visible(npc_type: int, original: str) -> str:
+    try:
+        import localizacion
+        if localizacion.activa():
+            import house_services
+            fila = house_services.xml_rows('monster.xml').get(int(npc_type))
+            if fila and fila.get('名稱'):
+                return fila['名稱']
+    except Exception:
+        pass
+    return original
+
+
 def datos_invocacion(npc_type: int) -> dict:
     """Obtiene los datos base del monstruo invocado desde la tabla monster."""
     if npc_type in STATS_INVOCACIONES_XML:
-        return dict(STATS_INVOCACIONES_XML[npc_type])
+        info = dict(STATS_INVOCACIONES_XML[npc_type])
+        info['nombre_en'] = info.get('nombre', 'Summon')
+        info['nombre'] = _nombre_monstruo_visible(
+            npc_type, info.get('nombre', 'Summon'))
+        return info
     db = pathlib.Path(__file__).parent.parent / 'corpus' / 'content.db'
     if not db.exists():
-        return {'nombre': 'Summon', 'sprite': 42142, 'hp': 200, 'atk': 50, 'def': 30, 'move_speed': 70, 'atk_speed': 70, 'atk_range': 1, 'skills': []}
+        return {'nombre': 'Summon', 'nombre_en': 'Summon', 'sprite': 42142, 'hp': 200, 'atk': 50, 'def': 30, 'move_speed': 70, 'atk_speed': 70, 'atk_range': 1, 'skills': []}
     try:
         con = sqlite3.connect(db)
         r = con.execute('SELECT name, sprite_id, hp, atk_avg, def, move_speed, atk_speed, atk_range, matk, mdef, level, accuracy, agility, crit_rate, 攻擊法術1, 攻擊法術2 FROM monster WHERE id = ?', (str(npc_type),)).fetchone()
@@ -1968,7 +2003,8 @@ def datos_invocacion(npc_type: int) -> dict:
             rango_atk = max(10, int(r[7] or 1)) if es_totem else int(r[7] or 1)
 
             return {
-                'nombre': nom_limpio,
+                'nombre': _nombre_monstruo_visible(npc_type, nom_limpio),
+                'nombre_en': nom_limpio,
                 'sprite': int(r[1] or 42142),
                 'hp': max(50, int(r[2] or 160)),
                 'atk': max(10, int(r[3] or 50)),
@@ -1986,7 +2022,7 @@ def datos_invocacion(npc_type: int) -> dict:
             }
     except Exception:
         pass
-    return {'nombre': 'Summon', 'sprite': 42142, 'hp': 200, 'atk': 50, 'def': 30, 'move_speed': 70, 'atk_speed': 70, 'atk_range': 1, 'matk': 50, 'mdef': 30, 'level': 1, 'crit_rate': 5, 'skills': []}
+    return {'nombre': 'Summon', 'nombre_en': 'Summon', 'sprite': 42142, 'hp': 200, 'atk': 50, 'def': 30, 'move_speed': 70, 'atk_speed': 70, 'atk_range': 1, 'matk': 50, 'mdef': 30, 'level': 1, 'crit_rate': 5, 'skills': []}
 
 
 
@@ -2050,22 +2086,22 @@ def _magic_xml():
                 _MAGIC_XML[int(k)] = v
             if _EFECTOS_DISPONIBLES is None and raw.get('efectos_disponibles'):
                 _EFECTOS_DISPONIBLES = set(int(x) for x in raw['efectos_disponibles'])
-            if _MAGIC_XML:
-                return _MAGIC_XML
         except Exception:
             pass
-    for raiz in (pathlib.Path(__file__).parent.parent / 'extracted_paks', pathlib.Path('G:/extracted_paks')):
-        for pak in ('update26', 'UPDATE18', 'data1'):
-            f = raiz / pak / 'setting' / 'eng' / 'magic.xml'
-            if not f.exists():
-                continue
-            for l in f.read_text(encoding='utf-8', errors='replace').splitlines():
-                m = _re.search(r'編號="(\d+)"', l)
-                if m:
-                    _MAGIC_XML[int(m.group(1))] = dict(
-                        _re.findall(r'(\S+?)="([^"]*)"', l))
-            if _MAGIC_XML:
-                return _MAGIC_XML
+    try:
+        import house_services
+        for ident, fila_cn in house_services.xml_rows('magic.xml').items():
+            fila = dict(_MAGIC_XML.get(int(ident)) or {})
+            nombre_en = fila.get('名稱')
+            desc_en = fila.get('說明')
+            fila.update(fila_cn)
+            if nombre_en:
+                fila['name_en'] = nombre_en
+            if desc_en:
+                fila['desc_en'] = desc_en
+            _MAGIC_XML[int(ident)] = fila
+    except Exception:
+        pass
     return _MAGIC_XML
 
 
@@ -2195,10 +2231,13 @@ def efecto_secundario(magic_id: int):
         return None
     h = tabla.get(hijo, {})
     # Los ataques en combo encadenan un hijo marcado 單體多次攻擊 o usan formula 40/36/42 / Combo Hit en descripcion.
-    desc_padre = str(d.get('說明') or '').lower()
-    desc_hijo = str(h.get('說明') or '').lower()
+    desc_padre = '\n'.join(str(v) for v in (
+        d.get('desc_en'), d.get('說明')) if v).lower()
+    desc_hijo = '\n'.join(str(v) for v in (
+        h.get('desc_en'), h.get('說明')) if v).lower()
     sub_d = tabla.get(sub_id, {}) if (sub_id and sub_id != magic_id) else {}
-    desc_sub = str(sub_d.get('說明') or '').lower()
+    desc_sub = '\n'.join(str(v) for v in (
+        sub_d.get('desc_en'), sub_d.get('說明')) if v).lower()
     es_ricochet = (str(sub_d.get('公式') or '') == '42' or str(d.get('公式') or '') == '42' or
                    'ricochet' in desc_padre or 'ricochet' in desc_sub)
     es_combo_multi = (
@@ -2242,6 +2281,7 @@ def efecto_secundario(magic_id: int):
 
     return {'magia': hijo, 'prob': _n(h.get('轉嫁機率') or d.get('轉嫁機率') or 100),
             'nombre': h.get('名稱', ''),
+            'nombre_en': h.get('name_en') or h.get('名稱', ''),
             'golpes': max(1, golpes),
             'dano_golpe': _n(h.get('HP')) if es_combo_multi else 0,
             'es_ricochet': es_ricochet,
@@ -2930,7 +2970,8 @@ def retraso_golpe_monstruo(m) -> float:
     tarda en llegar el dano. Usar la cadencia aqui dejaba el golpe del Slarm
     pendiente durante 2 segundos, bastante despues de su animacion de 740 ms.
     """
-    return max(0.1, anim_de_monstruo(getattr(m, 'nombre', '')) / 1000.0)
+    return max(0.1, anim_de_monstruo(
+        getattr(m, 'nombre_regla', getattr(m, 'nombre', ''))) / 1000.0)
 
 
 def alcance_arma(item_id: int = 0) -> int:
@@ -2984,7 +3025,7 @@ def cadencia_monstruo(m) -> float:
     Para un bicho nuevo o un jefe, se le pone su entrada en
     ANIM_POR_MONSTRUO y ese es su ciclo en milisegundos.
     """
-    nombre = getattr(m, 'nombre', '') or ''
+    nombre = getattr(m, 'nombre_regla', getattr(m, 'nombre', '')) or ''
     for clave, val in CADENCIA_POR_MONSTRUO.items():
         if clave.lower() in nombre.lower():
             return max(CADENCIA_MONSTRUO_MIN, val)

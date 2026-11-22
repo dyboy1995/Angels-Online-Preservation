@@ -136,6 +136,9 @@ class TestItemCatalog(unittest.TestCase):
         self.assertIn('data-sort="level"', page)
         self.assertIn('id="level-min"', page)
         self.assertIn('id="page-size"', page)
+        self.assertIn("document.createElement('optgroup')", page)
+        self.assertIn("'轻甲'", page)
+        self.assertIn("'法袍'", page)
         self.assertIn('每页可选 20、50、100 或 200 条', page)
 
 

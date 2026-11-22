@@ -120,9 +120,14 @@ def _grupo(g):
 @functools.lru_cache(maxsize=1)
 def razas():
     """{tipo de monstruo: 系別 1..6} de monster.xml."""
+    try:
+        import house_services
+        filas = house_services.xml_rows('monster.xml').values()
+    except Exception:
+        filas = _filas('monster.xml', 'npc')
     valores = {'人型': 1, '動物': 2, '植物': 3, '能量': 4, '不死': 5, '惡魔': 6}
     res = {}
-    for f in _filas('monster.xml', 'npc', eng=True):
+    for f in filas:
         k = f.get('系別')
         res[_n(f.get('編號'))] = valores.get(k, _n(k))
     return res

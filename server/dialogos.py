@@ -36,7 +36,9 @@ nadie. Lo unico que se sustituye es el nombre del jugador, que el servidor
 manda como parametro en la primera linea de Angel Raphael.
 """
 import json
+import os
 import pathlib
+import re
 import struct
 from house_services import MAID_PORTRAIT, MAID_SPRITE
 
@@ -75,7 +77,8 @@ def _con_nombre(linea: bytes, nombre: str) -> bytes:
     # El protocolo de sustitucion es pareja (indice, valor).
     for i in range(0, len(cadenas) - 1, 2):
         if cadenas[i] == b'1':
-            cadenas[i + 1] = nombre.encode('ascii', 'replace')[:33]
+            import localizacion
+            cadenas[i + 1] = localizacion.codificar(nombre, limite=33)
     return linea[:inicio] + b''.join(s + b'\x00' for s in cadenas) + linea[fin:]
 
 
@@ -3326,25 +3329,65 @@ _MSG_IDS = None
 _MSGS_DICT = None
 
 
+def _idioma_msg_preferido() -> str:
+    """Tabla msg.xml que corresponde al cliente instalado."""
+    locale = os.environ.get('AO_LOCALE', '').strip().lower().replace('-', '_')
+    protocolo = os.environ.get('AO_CLIENT_PROTOCOL', '').strip().lower()
+    if locale.startswith(('zh_cn', 'zh_sg')) or (
+            not locale and protocolo.startswith('cn-')):
+        return 'gb'
+    if locale.startswith(('zh_tw', 'zh_hk')):
+        return 'big5'
+    return 'eng'
+
+
+def _rutas_msg_xml():
+    """msg.xml ordenados de menor a mayor prioridad.
+
+    Los update se aplican en orden ascendente y la tabla del idioma preferido
+    va al final para que sus textos manden sobre las tablas de respaldo. Asi
+    un cliente simplificado usa gb aunque solo existan tablas big5/eng, y un
+    cliente tradicional usa big5 aunque la extraccion tenga otras variantes.
+    """
+    import re
+    raiz = pathlib.Path(__file__).parent.parent / 'extracted_paks'
+    updates = []
+    for ruta in raiz.glob('update*'):
+        m = re.fullmatch(r'update(\d+)', ruta.name)
+        if m and ruta.is_dir():
+            updates.append((int(m.group(1)), ruta))
+    updates.sort(key=lambda item: item[0])
+
+    preferido = _idioma_msg_preferido()
+    idiomas = [preferido] + [i for i in ('eng', 'gb', 'big5') if i != preferido]
+    rutas = []
+    for idioma in reversed(idiomas):
+        for _, update in updates:
+            ruta = update / 'setting' / idioma / 'msg.xml'
+            if ruta.is_file():
+                rutas.append(ruta)
+    return rutas
+
+
 def _cargar_msg_dict() -> dict:
     global _MSGS_DICT, _MSG_IDS
     if _MSGS_DICT is not None:
         return _MSGS_DICT
     _MSGS_DICT = {}
     _MSG_IDS = set()
-    p = pathlib.Path(__file__).parent.parent / 'extracted_paks' / 'update26' / 'setting' / 'eng' / 'msg.xml'
-    if p.exists():
-        import xml.etree.ElementTree as ET
+    import xml.etree.ElementTree as ET
+    for p in _rutas_msg_xml():
         try:
             for ev, elem in ET.iterparse(str(p)):
                 vals = list(elem.attrib.values())
-                if len(vals) >= 2 and vals[0].isdigit():
-                    try:
-                        mid = int(vals[0])
-                        _MSG_IDS.add(mid)
-                        _MSGS_DICT[mid] = vals[1].strip()
-                    except ValueError:
-                        pass
+                crudo = elem.get('編號') or elem.get('编号')
+                texto = elem.get('文字')
+                if crudo is None and len(vals) >= 2:
+                    crudo, texto = vals[0], vals[1]
+                if crudo is not None and str(crudo).isdigit() and texto is not None:
+                    mid = int(crudo)
+                    _MSG_IDS.add(mid)
+                    _MSGS_DICT[mid] = str(texto).strip()
                 elem.clear()
         except Exception:
             pass
@@ -3354,6 +3397,13 @@ def _cargar_msg_dict() -> dict:
         _MSG_IDS.add(mid)
         _MSGS_DICT[mid] = text
     return _MSGS_DICT
+
+
+def recargar_msg_dict():
+    """Invalida la tabla cargada; util tras cambiar AO_LOCALE o los paks."""
+    global _MSGS_DICT, _MSG_IDS
+    _MSGS_DICT = None
+    _MSG_IDS = None
 
 
 def _validar_msg_id(mid: int) -> bool:
@@ -3427,7 +3477,7 @@ def ordenar_opciones_mision(opciones: list) -> list:
     return positivas + negativas
 
 
-def info_flujo_mision(qid: int) -> dict:
+def _info_flujo_mision_bruto(qid: int) -> dict:
     """Extrae el flujo completo de diálogos para una misión desde msg.xml:
     - intro: diálogos de saludo / normas previas a la pregunta
     - pregunta: diálogo con contexto y opciones para ofrecer ayuda
@@ -3441,7 +3491,7 @@ def info_flujo_mision(qid: int) -> dict:
     msgs = _cargar_msg_dict()
     base = qid * 100
     import re
-    is_lvl = lambda t: bool(re.search(r'level.*?\d+|等級|haven\'t|hasn\'t', t, re.I)) and len(t) > 15
+    is_lvl = lambda t: bool(re.search(r'level.*?\d+|等級|等级|haven\'t|hasn\'t', t, re.I)) and len(t) > 15
 
     # Casos especificos medidos exactamente en msg.xml:
     if qid == 100:  # Registration at Angels' Tutor (Director Wolay)
@@ -3472,6 +3522,62 @@ def info_flujo_mision(qid: int) -> dict:
             'exito': 10103,
             'progreso': 10103,
             'completada': [10104, 10105],
+        }
+
+    if qid == 201:  # Annihilating mice (Spike Farmer, Sea Farm)
+        # 20101 abre el menu; 20102 pregunta por el problema y 20103 se
+        # despide. Tras elegir 20102 vienen la historia (20104) y la oferta
+        # 20105 con aceptar/rechazar. Los textos 20109..20112 son la mision
+        # aceptada, el recordatorio y las dos lineas de entrega.
+        return {
+            'tipo': '201',
+            'intro': [],
+            'rechazo_nivel': 20108,
+            'pregunta': 20101,
+            'ops_preg': [20102, 20103],
+            'historia': [20104],
+            'propuesta': 20105,
+            'ops_prop': [20106, 20107],
+            'exito': 20109,
+            'progreso': 20110,
+            'completada': [20111, 20112],
+        }
+
+    if qid == 205:  # Delicious Pumpkin Pie (Farm Cook, Sea Farm)
+        # 20501 ofrece el menu; 20504/20505 cuentan la receta y 20506 pide
+        # ayuda. 20509 confirma la aceptacion y 20512 es el rechazo por nivel.
+        return {
+            'tipo': '205',
+            'intro': [],
+            'rechazo_nivel': 20512,
+            'pregunta': 20501,
+            'ops_preg': [20502, 20503],
+            'historia': [20504, 20505],
+            'propuesta': 20506,
+            'ops_prop': [20507, 20508],
+            'exito': 20509,
+            'progreso': 20510,
+            'completada': [20511],
+        }
+
+    if qid in (206, 207):
+        # Las dos misiones de recoleccion de la granja solo tienen una
+        # confirmacion, no una segunda propuesta con opciones. El patron
+        # generico tomaba base+6/base+7 como aceptar/rechazar y base+8 como
+        # despedida; en la 206 eso enviaba el 20608 ("nivel 6") al aceptar.
+        base = qid * 100
+        return {
+            'tipo': str(qid),
+            'intro': [base + 1],
+            'rechazo_nivel': base + 8,
+            'pregunta': base + 2,
+            'ops_preg': [base + 3, base + 4],
+            'historia': [],
+            'propuesta': base + 5,
+            'ops_prop': [],
+            'exito': None,
+            'progreso': base + 6,
+            'completada': [base + 7, base + 9],
         }
 
     if qid == 602:  # Investigate Evil Food (Angel Inspector)
@@ -3644,6 +3750,215 @@ def info_flujo_mision(qid: int) -> dict:
         'progreso': (base + 9) if (base + 9) in msgs else None,
         'completada': [m for m in (base + 10, base + 11) if m in msgs] or [mid_prompt],
     }
+
+
+_RE_NIVEL_MINIMO = re.compile(
+    r'(?:人物\s*)?(?:等級|等级|level|lvl|lv)\s*'
+    r'(?:到|达到|達到|在|為|为|是|:|：|不到|未達|未达|未满|未滿|'
+    r'尚未|尚未达到|尚未達到)?\s*(\d{1,4})',
+    re.I,
+)
+_RE_NIVEL_MAXIMO = re.compile(
+    r'^\s*(?:級|级)?\s*(?:以下|或以下|below|or\s+below|上限)',
+    re.I,
+)
+_RE_PISTA_NIVEL = re.compile(
+    r'以上|以後再|以后再|再來|再来|再回|再找|再說|再说|才能|才可以|'
+    r'才有|才会|才會|才有機會|资格|資格|未達|未达|不到|不足|不够|不夠|'
+    r'无法|無法|没办法|沒辦法|不能|不行|婉拒|抱歉|拒絕|拒绝|提升|'
+    r'达到|達到|等到|等你|請你|请你|需要|至少|'
+    r'at\s+least|or\s+above|or\s+higher|come\s+back|return\s+when|'
+    r'\breach\b|raise|not\s+enough|too\s+low|can.?t|cannot|unable|'
+    r'requires?|must\s+be|minimum',
+    re.I,
+)
+_RE_RECHAZO_FUERTE = re.compile(
+    r'(?:等級|等级|level|lvl|lv)\s*(?:不足|不夠|不够|不到|未達|未达|尚未|未满|未滿)'
+    r'|(?:等級|等级|level|lvl|lv).{0,24}(?:再來|再来|再回|再找|再說|再说|'
+    r'才能|才可以|才有|才会|才會|才有機會|无法|無法|没办法|沒辦法|'
+    r'不能|不行|不够|不夠|不足|抱歉|拒絕|拒绝)'
+    r'|(?:等你|等到|請你|请你).{0,24}(?:等級|等级|level|lvl|lv)'
+    r'|come\s+back.{0,40}(?:level|lvl|等級|等级)'
+    r'|(?:level|lvl|等級|等级).{0,40}(?:not\s+enough|too\s+low|come\s+back)'
+    r'|(?:at\s+least|requires?|must\s+be|minimum).{0,24}(?:level|lvl|等級|等级)',
+    re.I,
+)
+_RE_NIVEL_OBJETO = re.compile(
+    r'(?:物品|道具|装备|裝備|item|equipment)\s*(?:等级|等級|level)',
+    re.I,
+)
+
+
+def _aviso_nivel_de_mensaje(mid: int, msgs: dict | None = None) -> tuple[int, int] | None:
+    """(nivel, fuerza) de un aviso: 2 rechazo explícito, 1 requisito."""
+    if msgs is None:
+        msgs = _cargar_msg_dict()
+    texto = msgs.get(int(mid))
+    if not texto:
+        return None
+    # La etiqueta de color es "/c$" + un solo dígito. El nivel viene pegado
+    # después ("/c$2140" = color 2 + "140"); no hay que comerse esos dígitos.
+    limpio = re.sub(r'/c\$\d', '', texto).replace('/c*', '')
+    coincidencia = _RE_NIVEL_MINIMO.search(limpio)
+    if not coincidencia:
+        return None
+    cola = limpio[coincidencia.end():coincidencia.end() + 8]
+    if _RE_NIVEL_MAXIMO.search(cola):
+        return None
+    if _RE_NIVEL_OBJETO.search(limpio):
+        return None
+    if _RE_RECHAZO_FUERTE.search(limpio):
+        fuerza = 2
+    elif _RE_PISTA_NIVEL.search(limpio):
+        fuerza = 1
+    else:
+        return None
+    return int(coincidencia.group(1)), fuerza
+
+
+def nivel_minimo_de_mensaje(mid: int, msgs: dict | None = None) -> int | None:
+    """Devuelve el nivel mínimo exigido por un texto de NPC, si lo exige.
+
+    Los avisos de nivel del cliente no tienen un offset fijo: según la misión
+    pueden caer en base+1, base+4, base+8 o base+12. Por eso se clasifican por
+    semántica. Se ignoran los límites máximos ("nivel 300 o menos") y los
+    niveles de objetos, que no son requisitos de la misión.
+    """
+    aviso = _aviso_nivel_de_mensaje(mid, msgs)
+    return aviso[0] if aviso else None
+
+
+def mensaje_es_rechazo_nivel(mid: int, msgs: dict | None = None) -> bool:
+    return nivel_minimo_de_mensaje(mid, msgs) is not None
+
+
+def _mensajes_del_flujo(flujo: dict) -> list[int]:
+    ids = []
+    for campo in ('pregunta', 'propuesta', 'exito', 'progreso'):
+        if flujo.get(campo):
+            ids.append(int(flujo[campo]))
+    for campo in ('intro', 'historia', 'ops_preg', 'ops_prop', 'completada'):
+        ids.extend(int(m) for m in (flujo.get(campo) or []))
+    return list(dict.fromkeys(ids))
+
+
+def _propuesta_alternativa(qid: int, flujo: dict, rechazos: set[int],
+                           msgs: dict) -> int | None:
+    """Busca la frase de petición anterior al aviso de nivel.
+
+    En el patrón largo, base+9 suele ser el aviso ("vuelve al nivel 20") y la
+    petición real está justo antes (base+8). Se prefiere el mensaje anterior
+    más cercano y con texto narrativo suficiente; así no se manda el aviso como
+    si fuera la descripción de la misión.
+    """
+    base = qid * 100
+    actual = int(flujo.get('propuesta') or 0)
+    inicio = (actual - base - 1) if actual else 15
+    candidatos = list(range(inicio, 0, -1)) + list(range(max(1, inicio + 2), 16))
+    for delta in candidatos:
+        mid = base + delta
+        if mid in rechazos:
+            continue
+        texto = msgs.get(mid) or ''
+        if len(texto.strip()) >= 35:
+            return mid
+    pregunta = flujo.get('pregunta')
+    if pregunta and int(pregunta) not in rechazos:
+        return int(pregunta)
+    return None
+
+
+def _pregunta_alternativa(qid: int, flujo: dict, rechazos: set[int],
+                          msgs: dict) -> int | None:
+    """Busca una línea neutral para sustituir un aviso usado como pregunta."""
+    base = qid * 100
+    actual = int(flujo.get('pregunta') or 0)
+    inicio = (actual - base - 1) if actual else 2
+    candidatos = list(range(inicio, 0, -1)) + list(range(max(1, inicio + 2), 16))
+    for delta in candidatos:
+        mid = base + delta
+        if mid in rechazos:
+            continue
+        if len((msgs.get(mid) or '').strip()) >= 8:
+            return mid
+    return None
+
+
+def _normalizar_flujo_mision(qid: int, flujo: dict | None) -> dict | None:
+    """Saca los avisos de nivel de los campos que se envían al cliente.
+
+    El parser genérico deduce el flujo por offsets. En varias misiones el
+    offset de "éxito", "propuesta" o "completada" contiene en realidad el
+    aviso de nivel insuficiente. Si se dejaba ahí, el jugador podía aceptar la
+    misión y recibir "sube al nivel X" como despedida, o verlo al entregarla.
+    """
+    if not flujo or qid == 1491:
+        # 1491 (Aliua / Poder Supremo) tiene su propio flujo en supremo.py.
+        return flujo
+
+    msgs = _cargar_msg_dict()
+    ids = _mensajes_del_flujo(flujo)
+    if flujo.get('rechazo_nivel'):
+        ids.append(int(flujo['rechazo_nivel']))
+    ids = list(dict.fromkeys(ids))
+    avisos = {
+        mid: aviso for mid in ids
+        if (aviso := _aviso_nivel_de_mensaje(mid, msgs))
+    }
+    if not avisos:
+        return flujo
+
+    rechazos_fuertes = {mid for mid, (_, fuerza) in avisos.items() if fuerza >= 2}
+    actual = flujo.get('rechazo_nivel')
+    if actual and int(actual) in rechazos_fuertes:
+        elegido = int(actual)
+    elif rechazos_fuertes:
+        elegido = min(rechazos_fuertes)
+    elif actual and int(actual) in avisos:
+        elegido = int(actual)
+    else:
+        elegido = min(avisos)
+    flujo['rechazo_nivel'] = elegido
+    retirar = set(rechazos_fuertes) | {elegido}
+
+    # Los rechazos explícitos nunca son opciones, historia, progreso ni premio.
+    for campo in ('intro', 'historia', 'ops_preg', 'ops_prop', 'completada'):
+        flujo[campo] = [m for m in (flujo.get(campo) or []) if int(m) not in retirar]
+
+    if flujo.get('exito') and int(flujo['exito']) in avisos:
+        flujo['exito'] = None
+    if flujo.get('progreso') and int(flujo['progreso']) in avisos:
+        flujo['progreso'] = None
+
+    if flujo.get('propuesta') and int(flujo['propuesta']) in retirar:
+        alternativa = _propuesta_alternativa(qid, flujo, retirar, msgs)
+        if alternativa:
+            flujo['propuesta'] = alternativa
+
+    pregunta = flujo.get('pregunta')
+    if pregunta:
+        aviso_pregunta = _aviso_nivel_de_mensaje(int(pregunta), msgs)
+        if aviso_pregunta and aviso_pregunta[1] >= 2:
+            alternativa = _pregunta_alternativa(qid, flujo, retirar, msgs)
+            if alternativa:
+                flujo['pregunta'] = alternativa
+
+    if not flujo.get('completada'):
+        # En las misiones cortas, base+8 suele ser la frase de recompensa y
+        # base+9 la de "misión completada". Solo se usan si no son avisos.
+        candidatos = [flujo.get('exito'), flujo.get('progreso'),
+                      qid * 100 + 8, qid * 100 + 9]
+        flujo['completada'] = [
+            int(m) for m in candidatos
+            if m and int(m) in msgs and int(m) not in avisos
+        ][:1]
+
+    return flujo
+
+
+def info_flujo_mision(qid: int) -> dict:
+    """Flujo de diálogos de una misión ya corregido para el cliente."""
+    return _normalizar_flujo_mision(qid, _info_flujo_mision_bruto(qid))
 
 
 DIALOGOS_PASOS_ESPECIALES = {

@@ -31,13 +31,14 @@ def test_catalog_has_no_event_stock_boost_stones_or_placeholder_weapon_boxes():
     assert all(r.get('price_source') for r in rows if r['id']>=10000)
 
 
-def test_catalog_wire_matches_native_count_and_57_byte_records():
+def test_catalog_wire_matches_native_flags_count_and_57_byte_records():
     packet=mall.catalogo(now=2_000_000_000)
-    count=struct.unpack_from('<I',packet,2)[0]
-    assert packet[:2]==b'\x5f\0' and count>400
-    assert len(packet)==6+57*count
+    flags=packet[2]
+    count=struct.unpack_from('<I',packet,3)[0]
+    assert packet[:2]==b'\x5f\0' and flags==0x05 and count>400
+    assert len(packet)==7+57*count
     for i,r in enumerate(mall.disponibles(2_000_000_000)):
-        data=struct.unpack_from('<9I11siIH',packet,6+57*i)
+        data=struct.unpack_from('<9I11siIH',packet,7+57*i)
         assert data[:2]==(r['id'],r['item'])
         assert data[4:7]==(r['category'],r['quantity'],r['price'])
         assert len(data[9])==11 and data[9][-1]==0
@@ -213,7 +214,7 @@ def test_timed_delivery_preserves_deadline_through_save_move_and_expiry(world):
 
 
 def test_product_ids_fit_the_client_table():
-    # El 0x005F del cliente (REA FUN_00620e80) descarta id >= 40001 y deja de
+    # El 0x005F del cliente (REA FUN_0061f700) descarta id >= 40001 y deja de
     # avanzar: con los de Taiwan en 50000+ no salia ninguno.
     ids=[r['id'] for r in mall.datos()['rows']]
     assert all(0<i<40001 for i in ids) and len(ids)==len(set(ids))

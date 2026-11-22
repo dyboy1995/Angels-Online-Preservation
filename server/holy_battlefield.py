@@ -14,6 +14,7 @@ import time
 
 import combate
 import cuentas
+import localizacion
 
 GATE_COST = (40, 20, 20, 15, 15, 30, 30, 5, 5, 40)
 IDOL_COST = 2  # msg7658; msg7654 contradicts this with 1.
@@ -145,8 +146,9 @@ def salto(ses,tile):
 
 def cartel(ses,texto):
     import app
-    author=ses.personaje.nombre.encode('latin1','replace')[:16].ljust(17,b'\0')
-    message=('0'+texto).encode('latin1','replace')+b'\0'
+    author=localizacion.codificar(
+        ses.personaje.nombre,limite=16,legacy='latin1').ljust(17,b'\0')
+    message=localizacion.codificar('0'+texto,legacy='latin1')+b'\0'
     app._tw_difundir(struct.pack('<HIB17s',0x128,0,13,author)+message)
 
 

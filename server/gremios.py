@@ -21,6 +21,7 @@ import re
 import xml.etree.ElementTree as ET
 import clases
 import cuentas
+import localizacion
 
 log = logging.getLogger('gremios')
 
@@ -167,14 +168,16 @@ def paquete_datos_gremio(gremio_dict, char_id: int, mi_rango: int = 3) -> bytes:
         gid = int(gremio_dict.get('guild_id', 0))
         nivel = int(gremio_dict.get('nivel', 1))
         logo = int(gremio_dict.get('logo_id', 0))
-        nombre = str(gremio_dict.get('nombre', '')).encode('latin-1', 'replace')[:16]
+        nombre = localizacion.codificar(
+            str(gremio_dict.get('nombre', '')), limite=16, legacy='latin-1')
         rangos = gremio_dict.get('rangos') or ['Colonel', 'Vice-colonel', 'Cadre', 'Members']
         permisos = gremio_dict.get('permisos') or [-1, 16973824, 65536, 0]
         lider_cid = int(gremio_dict.get('lider_char_id', 0))
         miembros = cuentas.db_obtener_miembros_gremio(gid)
         cant_miembros = len(miembros)
         lider_nombre = next((m['nombre'] for m in miembros if m['char_id'] == lider_cid), '')
-        lider_nombre = str(lider_nombre).encode('latin-1', 'replace')[:16]
+        lider_nombre = localizacion.codificar(
+            str(lider_nombre), limite=16, legacy='latin-1')
 
         # En offset +4 de b (offset +6 del paquete completo):
         # +0   u32 guild_id
@@ -196,7 +199,9 @@ def paquete_datos_gremio(gremio_dict, char_id: int, mi_rango: int = 3) -> bytes:
 
         # Titulos de los 4 rangos (17 bytes cada uno)
         for r_idx in range(4):
-            t_nom = (rangos[r_idx] if r_idx < len(rangos) else '').encode('latin-1', 'replace')[:16]
+            t_nom = localizacion.codificar(
+                rangos[r_idx] if r_idx < len(rangos) else '',
+                limite=16, legacy='latin-1')
             off_r = base + 46 + r_idx * 17
             b[off_r:off_r + len(t_nom)] = t_nom
 
@@ -213,7 +218,9 @@ def paquete_datos_gremio(gremio_dict, char_id: int, mi_rango: int = 3) -> bytes:
 
 def paquete_cartel_gremio(gremio_dict, char_id: int) -> bytes:
     """Genera el s2c 0x0054 con el cartel/boletin del gremio."""
-    texto = (str(gremio_dict.get('cartel', '')) if gremio_dict else '').encode('latin-1', 'replace')
+    texto = localizacion.codificar(
+        str(gremio_dict.get('cartel', '')) if gremio_dict else '',
+        legacy='latin-1')
     # Longitud estandar del cartel es de hasta ~226 bytes
     texto = texto[:225]
     b = bytearray(4 + len(texto) + 1)
@@ -247,7 +254,8 @@ def paquete_lista_miembros(guild_id: int, char_id: int, mundos) -> bytes:
 
         rec = bytearray(32)
         struct.pack_into('<I', rec, 0, m_cid)
-        nom = str(m['nombre']).encode('latin-1', 'replace')[:16]
+        nom = localizacion.codificar(
+            str(m['nombre']), limite=16, legacy='latin-1')
         rec[4:4 + len(nom)] = nom
         struct.pack_into('<I', rec, 21, int(nivel))
         rec[25] = int(clase_id) & 0xFF
@@ -266,9 +274,11 @@ def paquete_invitacion_gremio(target_char_id: int, nombre_invitador: str, nombre
     """Genera el s2c 0x0057 (40 bytes con opcode): cuadro de invitacion a la liga."""
     b = bytearray(38)
     struct.pack_into('<I', b, 0, int(target_char_id))
-    n_inv = nombre_invitador.encode('latin-1', 'replace')[:16]
+    n_inv = localizacion.codificar(
+        nombre_invitador, limite=16, legacy='latin-1')
     b[4:4 + len(n_inv)] = n_inv
-    n_gld = nombre_gremio.encode('latin-1', 'replace')[:16]
+    n_gld = localizacion.codificar(
+        nombre_gremio, limite=16, legacy='latin-1')
     b[21:21 + len(n_gld)] = n_gld
     return struct.pack('<H', S2C_INVITACION_GREMIO) + bytes(b)
 
@@ -402,7 +412,8 @@ def procesar_crear_gremio(ses, cuerpo: bytes, mundos):
         ses.enviar(clases.aviso("You are already in a league.", tipo=0))
         return
 
-    nombre = cuerpo[:17].split(b'\x00', 1)[0].decode('latin-1', 'replace').strip()
+    nombre = localizacion.decodificar(
+        cuerpo[:17].split(b'\x00', 1)[0], legacy='latin-1').strip()
     logo_id = struct.unpack_from('<I', cuerpo, 17)[0] if len(cuerpo) >= 21 else 0
 
     if len(nombre) < 2 or len(nombre) > 16:
@@ -492,7 +503,8 @@ def procesar_invitar_gremio(ses, cuerpo: bytes, mundos):
         ses.enviar(clases.aviso("Your are unqualified to make that decision.", tipo=0))
         return
 
-    target_name = cuerpo[:17].split(b'\x00', 1)[0].decode('latin-1', 'replace').strip()
+    target_name = localizacion.decodificar(
+        cuerpo[:17].split(b'\x00', 1)[0], legacy='latin-1').strip()
     if not target_name or target_name.lower() == p.nombre.lower():
         return
 
@@ -556,7 +568,8 @@ def procesar_comando_gremio(ses, cuerpo: bytes, mundos):
     param2 = struct.unpack_from('<I', cuerpo, 13)[0] if len(cuerpo) >= 17 else 0
     str_param = ''
     if len(cuerpo) > 21:
-        str_param = cuerpo[21:].split(b'\x00', 1)[0].decode('latin-1', 'replace').strip()
+        str_param = localizacion.decodificar(
+            cuerpo[21:].split(b'\x00', 1)[0], legacy='latin-1').strip()
 
     cid = _char_id(ses)
     p = getattr(ses, 'personaje', None)

@@ -49,9 +49,12 @@ def lanzar(ses,mid,mag,x,y):
     if not p or getattr(ses,'muerto',False) or getattr(ses,'mapa_cargando',False):return False
     origin=(p.tile_x,p.tile_y)
     limit=max(1,int(mag.get('rango',12)))
-    if mag.get('nombre','').lower().startswith('rushing'):
+    nombre_regla = str(mag.get('nombre_en') or mag.get('nombre') or '').lower()
+    if nombre_regla.startswith('rushing'):
         raw=combate._magic_xml().get(mid,{})
-        match=re.search(r'charge range\s*(\d+)',raw.get('\u8aaa\u660e',''),re.I)
+        descripcion = '\n'.join(str(v) for v in (
+            raw.get('desc_en'), raw.get('\u8aaa\u660e')) if v)
+        match=re.search(r'charge range\s*(\d+)',descripcion,re.I)
         if match:limit=int(match.group(1))
     dx,dy=x-origin[0],y-origin[1]
     distance=max(abs(dx),abs(dy))

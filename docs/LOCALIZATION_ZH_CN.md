@@ -96,7 +96,7 @@ reload the settings and refresh existing NPCs.
 | --- | --- |
 | `TASA_EXP_BASE` | 1.0 |
 | `TASA_SKILL_EXP_BASE` | 100.0 |
-| `TASA_DROP_BASE` | 10.0 |
+| `TASA_DROP_BASE` | 3.0 |
 | `EVENTO_FIN_DE_SEMANA_AUTOMATICO` | False |
 
 Disabling automatic weekend events prevents an implicit change to 2x EXP,
@@ -105,6 +105,7 @@ continue to add their documented bonuses. Quest rewards, fixed event rewards
 and skill vouchers retain their existing rules.
 
 The existing normal-monster drop algorithm applies `min(0.95, 0.90 * rate)`:
-the requested 10x rate reaches the 95% cap and does not multiply item quantities.
-Boss-guaranteed drops keep their existing behavior. Gold remains 7.5x. Player
+the configured 3x rate is used by that path and does not multiply item
+quantities by three. Boss-guaranteed drops keep their existing behavior. Gold
+remains 8x. Player
 critical damage remains 1.5x, with chance derived from stats and buffs (90% cap).

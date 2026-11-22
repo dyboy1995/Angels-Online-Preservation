@@ -13,6 +13,7 @@ import secrets
 import struct
 import time
 import random
+import localizacion
 
 STAGES=frozenset(range(265,273))
 _DB=None
@@ -217,7 +218,10 @@ def update(s):
     eid=s.personaje.entity_id
     packets=list(marks(s))+[_attribute(eid,6,r['nonce'])]
     for i,g in enumerate(m['guilds'],1):
-        packets.extend((struct.pack('<HH17s',0x177,i,g['name'].encode('latin1','replace')[:16].ljust(17,b'\0')),
+        packets.extend((struct.pack(
+            '<HH17s',0x177,i,
+            localizacion.codificar(
+                g['name'],limite=16,legacy='latin1').ljust(17,b'\0')),
             _attribute(eid,i+1,m['scores'][str(i)]),
             _attribute(eid,i+3,sum(1 for p in _sessions() if p.personaje.stage==s.personaje.stage and (member(p) or {}).get('guild')==g['id']))))
     # Re-sending subtype6 every second recreates native battlefield windows;
@@ -538,7 +542,12 @@ def ui(s):
         war.append(struct.pack('<10I',stage,1,(r or {}).get('nonce',0),date,
             signup.hour*60+signup.minute,start_minutes,start_minutes,end.hour*60+end.minute,flags,status))
     s.enviar(struct.pack('<HI',0x173,len(war))+b''.join(war))
-    s.enviar(struct.pack('<HI',0x175,len(rows))+b''.join(struct.pack('<I17sII',row[0],row[1].encode('latin1','replace')[:16].ljust(17,b'\0'),row[2],i) for i,row in enumerate(rows,1)))
+    s.enviar(struct.pack('<HI',0x175,len(rows))+b''.join(
+        struct.pack('<I17sII',row[0],
+                    localizacion.codificar(
+                        row[1],limite=16,legacy='latin1').ljust(17,b'\0'),
+                    row[2],i)
+        for i,row in enumerate(rows,1)))
     offers=config()['shop'];s.enviar(struct.pack('<HI',0x176,len(offers))+b''.join(struct.pack('<III',o['id'],o['item'],o['price']) for o in offers))
 
 

@@ -1,58 +1,58 @@
 """
-Configuracion del Servidor y Multiplicadores de Eventos.
+服务端配置与活动倍率。
 
-Aqui puedes cambiar los multiplicadores de experiencia, habilidades y drops
-sin tener que modificar la logica del servidor.
+在这里即可调整人物经验、技能经验和掉落倍率，
+无需改动服务端逻辑。
 """
 import datetime
 
-# Horarios del cliente, interpretados en hora LOCAL del servidor como Totem War.
-# La duracion de Angel Arena es compatibilidad, no un dato oficial verificado.
+# 客户端时间表按服务端本地时间解释，与图腾战一致。
+# 天使竞技场时长属于兼容性设置，并非已核实的官方数据。
 DURACION_ANGEL_ARENA_MIN = 30
 
-# Reconstruccion de servicios Lyceum: las probabilidades no vienen en los
-# XML publicos. Son parametros de compatibilidad, NO tasas oficiales IGG.
-ASTRO_PESOS_NORMAL = (1, 1, 1)  # intensidades I / II / III
-ASTRO_PESOS_CRISTAL = (1, 1, 4)  # el tooltip promete mayor chance de III
-STRAW_DROP_PROBABILIDAD = 0.50  # provisional; usuario recuerda caida alta
+# Lyceum 服务重建：这些概率不来自公开 XML。
+# 属于兼容性参数，不是 IGG 官方概率。
+ASTRO_PESOS_NORMAL = (1, 1, 1)  # I / II / III 强度权重
+ASTRO_PESOS_CRISTAL = (1, 1, 4)  # 提示框承诺 III 的概率更高
+STRAW_DROP_PROBABILIDAD = 0.50  # 暂定值；用户记得掉落率较高
 
 
 # =====================================================================
-# MULTIPLICADORES BASE (Valores por defecto del servidor)
+# 基础倍率（服务端默认值）
 # =====================================================================
-# 1.0 = Experiencia normal oficial
-# 2.0 = Doble experiencia, etc.
-TASA_EXP_BASE = 1.0           # Multiplicador de EXP de personaje
-TASA_SKILL_EXP_BASE = 100.0     # Multiplicador de EXP de habilidades (stamina/skills)
-TASA_DROP_BASE = 10.0          # Multiplicador de probabilidad de drop de items
-TASA_ORO_BASE = 7.5           # Multiplicador de oro obtenido de monstruos
+# 1.0 = 官方正常经验
+# 2.0 = 双倍经验，以此类推
+TASA_EXP_BASE = 1.0           # 人物经验倍率
+TASA_SKILL_EXP_BASE = 100.0     # 技能经验倍率（体力/技能）
+TASA_DROP_BASE = 3.0          # 道具掉落概率倍率
+TASA_ORO_BASE = 8.0           # 击杀怪物获得的金币倍率
 
 # =====================================================================
-# CONFIGURACION DE CASAS, BAILES Y PET ROOM
+# 房屋、舞会与宠物房配置
 # =====================================================================
-MULTIPLICADOR_EXP_PET = 1.0           # Multiplicador de EXP para mascotas en el patio de crianza (477..486)
-EXP_BASE_PET_ROOM_TICK = 15           # EXP base por tick (~5 segundos) para mascotas entrenando en casa
-COOLDOWN_BAILE_SEGUNDOS = 60          # Cooldown en segundos para volver a usar un Ball Ticket (por defecto 60s para testing rapido)
-TIEMPO_PREPARACION_BAILE_SEGUNDOS = 180 # Tiempo de preparacion antes del baile (oficial 180s = 3 minutos)
-DURACION_BAILE_SEGUNDOS = 60           # Duracion del baile una vez iniciado (por defecto 60s)
+MULTIPLICADOR_EXP_PET = 1.0           # 宠物在饲养院（地图 477..486）的经验倍率
+EXP_BASE_PET_ROOM_TICK = 15           # 宠物在家训练时每个 tick（约 5 秒）的基础经验
+COOLDOWN_BAILE_SEGUNDOS = 60          # 再次使用 Ball Ticket 的冷却秒数（默认 60 秒，便于快速测试）
+TIEMPO_PREPARACION_BAILE_SEGUNDOS = 180 # 舞会开始前的准备时间（官方 180 秒 = 3 分钟）
+DURACION_BAILE_SEGUNDOS = 60           # 舞会开始后的持续秒数（默认 60 秒）
 
 # =====================================================================
-# CONFIGURACION DE EVENTOS DE FIN DE SEMANA / SEMANALES
+# 周末/每周活动配置
 # =====================================================================
-# Si es True, activa automaticamente el bono de fin de semana (Viernes, Sabado y Domingo)
+# 为 True 时自动开启周末加成（周五、周六、周日）
 EVENTO_FIN_DE_SEMANA_AUTOMATICO = False
 
-# Si prefieres forzar el evento encendido o apagado manualmente:
-# Pon True para forzar evento activo siempre, o False para desactivarlo.
+# 如果想手动强制开启或关闭活动：
+# True = 始终开启活动，False = 关闭活动。
 EVENTO_DOBLE_EXP_FORZADO = False
 
-# Multiplicador adicional que se aplica durante el evento
+# 活动期间额外应用的倍率
 BONUS_EVENTO_EXP = 2.0
 BONUS_EVENTO_SKILL = 2.0
 
 
 def es_fin_de_semana() -> bool:
-    """Devuelve True si hoy es viernes (4), sabado (5) o domingo (6)."""
+    """如果今天是周五（4）、周六（5）或周日（6），返回 True。"""
     if EVENTO_DOBLE_EXP_FORZADO:
         return True
     if not EVENTO_FIN_DE_SEMANA_AUTOMATICO:
@@ -61,13 +61,13 @@ def es_fin_de_semana() -> bool:
     return dia in (4, 5, 6)
 
 
-# LOS BONOS DE EXP DE LOS BUFFS SE SUMAN AL MULTIPLICADOR, NO LO MULTIPLICAN
-# (pedido del usuario, 21/10/2026). Con TASA_SKILL_EXP_BASE = 1000 el golpe da
-# 1000 de skill exp; el Astro Pisces III (+300 % de skill exp) lo deja en
-# x1003, no en x4000. Igual con la EXP: una carta de doble EXP (100 en su
-# hechizo) es +1 y una x5 (400) es +4. El % sale del propio buff (los del
-# Lyceum lo traen en exp_extra_pct / skill_exp_extra_pct) o, si no, de las
-# columnas 經驗加倍 / 技能經驗加倍 de su hechizo en magic.
+# BUFF 提供的经验加成是“加到倍率上”，不是“再乘倍率”
+# （用户要求，2026-10-21）。当 TASA_SKILL_EXP_BASE = 1000 时，一次攻击给
+# 1000 技能经验；Astro Pisces III（技能经验 +300%）后是
+# x1003，而不是 x4000。人物经验同理：双倍经验卡（法术值 100）是 +1，
+# x5 卡（400）是 +4。百分比来自 BUFF 自身（Lyceum 的 BUFF 带
+# exp_extra_pct / skill_exp_extra_pct），否则读取其 magic 表中
+# “經驗加倍 / 技能經驗加倍”列。
 _PCT_MAGIA = {}
 
 
@@ -88,7 +88,7 @@ def _pct_de_magia(mid, columna):
 
 
 def pct_buffs(buffs, campo, columna):
-    """Suma de los % de EXP (o skill exp) de los buffs activos."""
+    """汇总当前生效 BUFF 的经验（或技能经验）百分比。"""
     import time
     ahora = time.time()
     total = 0.0
@@ -105,7 +105,7 @@ def pct_buffs(buffs, campo, columna):
 
 
 def multiplicador_exp(buffs: dict = None) -> float:
-    """EXP de personaje: tasa base (x evento de fin de semana) + los % de los buffs."""
+    """人物经验：基础倍率（周末活动时再乘活动倍率）+ BUFF 百分比。"""
     m = TASA_EXP_BASE
     if es_fin_de_semana():
         m *= BONUS_EVENTO_EXP
@@ -114,14 +114,14 @@ def multiplicador_exp(buffs: dict = None) -> float:
             m += 1.0
         if buffs.get('triple_exp'):
             m += 2.0
-        # House cleanliness belongs to the house magic index. Eilian's
-        # 2292..2295 affect equipment enhancement, never character EXP.
+        # 房屋清洁度属于房屋法术索引。Eilian 的 2292..2295
+        # 影响装备强化，绝不影响人物经验。
         m += pct_buffs(buffs, 'exp_extra_pct', '經驗加倍') / 100
     return m
 
 
 def multiplicador_skill_exp(buffs: dict = None) -> float:
-    """Skill EXP: tasa base (x evento de fin de semana) + los % de los buffs."""
+    """技能经验：基础倍率（周末活动时再乘活动倍率）+ BUFF 百分比。"""
     m = TASA_SKILL_EXP_BASE
     if es_fin_de_semana():
         m *= BONUS_EVENTO_SKILL
@@ -133,7 +133,7 @@ def multiplicador_skill_exp(buffs: dict = None) -> float:
 
 
 def multiplicador_drop(buffs: dict = None) -> float:
-    """Calcula el multiplicador total de drops."""
+    """计算掉落总倍率。"""
     m = TASA_DROP_BASE
     if es_fin_de_semana():
         m *= 1.5
@@ -142,90 +142,81 @@ def multiplicador_drop(buffs: dict = None) -> float:
 
 
 # =====================================================================
-# MODO PRUEBAS / DEBUG
+# 测试/调试模式
 # =====================================================================
-# Si es True, cualquier compra en tiendas NPC cuesta solo 1 de oro por item.
-# Si es False, se cobra el precio normal de item.xml.
+# 为 True 时，NPC 商店中每件道具都只卖 1 金币。
+# 为 False 时按 item.xml 的正常价格收费。
 FLAG_ORO = False
 COMPRAS_1_DE_ORO = FLAG_ORO
 
-# Creditos de rango con los que entra el personaje.
+# 角色进入游戏时的功勋等级。
 #
-# La ficha muestra "Credit:" y, encima, el rango: son los nombres 1700 a 1719
-# de string.xml, de "Growing Power" a "God's Mouthpiece". En la captura del
-# 28/09/2026 el personaje tenia 4.610.115 creditos y la ficha decia "Order
-# founder", que es el 1716, o sea el rango 17 contando "Growing Power" como
-# el 1.
+# 角色面板显示 "Credit:"，上方是等级：对应 string.xml 的 1700 至 1719，
+# 从 "Growing Power" 到 "God's Mouthpiece"。2026-09-28 的截图中角色有
+# 4,610,115 功勋，面板显示 "Order founder"，即 1716，也就是把
+# "Growing Power" 算作第 1 级时的第 17 级。
 #
-# ENCONTRADOS (05/10/2026): los cortes entre un rango y otro SI estan en el
-# cliente. Son la columna 功勳 de setting/level.xml, y hay exactamente 20
-# valores, uno por rango:
+# 已找到（2026-10-05）：等级之间的分界线确实在客户端里，是
+# setting/level.xml 的“功勳”列，正好 20 个值，每级一个：
 #
 #   1:0        2:1000      3:2400      4:4500      5:8500
 #   6:17000    7:33000     8:60000     9:103000   10:170000
 #  11:280000  12:457000   13:730000   14:1130000  15:1690000
 #  16:2745000 17:4250000  18:6380000  19:9370000  20:15750000
 #
-# Cuadran con lo medido: 4.610.115 cae entre el 17 y el 18, y la ficha de la
-# captura decia "Order founder", que es el 17. La tabla la lee
-# combate.creditos_de_rango() del propio xml, no esta copiada a mano, y al
-# subir de rango el servidor pone los creditos que le tocan.
+# 与实测吻合：4,610,115 落在 17 与 18 之间，截图面板显示
+# "Order founder"，即第 17 级。该表由 combate.creditos_de_rango() 直接读取
+# XML，没有手工复制；升级时服务端会写入对应功勋。
 #
-# En cero no se manda nada y la ficha queda como estaba.
+# 为 0 时不发送任何内容，角色面板保持原样。
 CREDITOS_INICIALES = 0
 
-# Objetos con los que empieza el almacen del banco, como {ranura: item_id}.
+# 银行仓库初始拥有的物品，格式为 {槽位: item_id}。
 #
-# Esto esta aqui por una duda que no se ha podido resolver leyendo: el paquete
-# del almacen (0x004E) lleva el mismo cuerpo que el inventario -- un LE32 con
-# el numero de entradas y detras las entradas, de 86 bytes las corrientes y
-# 119 las equipables -- y en la captura del servidor real llevaba OCHO. El
-# nuestro sale con cero porque el personaje no tiene nada guardado, y la
-# ventana no se abre.
+# 保留此项是因为仅靠阅读无法确定：仓库数据包（0x004E）与背包结构相同——
+# 一个 LE32 条目数，后面是条目；普通物品 86 字节，可装备物品 119 字节——
+# 而真实服务器抓包里是 8 条。我们的角色没存任何东西所以是 0 条，
+# 仓库窗口因此打不开。
 #
-# Las dos funciones del cliente que crean la ventana del banco solo lo hacen
-# cuando el primer LE32 dividido por 1000 vale 2 o 3, pero en la captura vale
-# 8, que da 0 por esa cuenta. Asi que la ventana no la abre ese numero: o la
-# abre el cliente solo al elegir la opcion del dialogo, y entonces necesita
-# tener contenido que mostrar, o hay un camino que todavia no se ha visto.
+# 客户端中创建仓库窗口的两个函数只在第一个 LE32 / 1000 等于 2 或 3 时
+# 才创建窗口，但抓包里的值是 8，按该算法得到 0。所以窗口不是靠这个数字
+# 打开的：要么是客户端选择对话选项时自行打开，此时需要有内容可显示；
+# 要么还有一条尚未发现的路径。
 #
-# Con esto se prueba lo primero. Si con un objeto dentro el almacen abre, era
-# la lista vacia; en cuanto se sepa, esto sobra y se quita.
+# 这里先验证第一种可能。如果放一件物品后仓库能打开，说明问题就是空列表；
+# 一旦确认，这段配置就多余，可以删掉。
 ALMACEN_INICIAL = {}
 
 # =====================================================================
-# REGENERACION DE HP Y MP
+# HP 与 MP 恢复
 # =====================================================================
-# Antes era plana: +6 MP y +12 HP por tick, vinieran de donde vinieran. A
-# nivel bajo se nota, pero a nivel 300, con 121.440 de MP, llenar la barra a
-# seis por segundo son CINCO HORAS Y MEDIA.
+# 以前是固定值：无论什么情况，每个 tick 恢复 +6 MP 和 +12 HP。低等级
+# 时还明显，但 300 级有 121,440 MP 时，每秒 6 点要五个半小时才能回满。
 #
-# Ahora es un porcentaje del maximo, y el porcentaje sube con el nivel. Se
-# mantiene el minimo plano de antes para que a nivel 1 no regenere menos de
-# lo que regeneraba.
+# 现在改为按最大值百分比恢复，且百分比随等级提高。保留以前的固定下限，
+# 使 1 级时的恢复量不低于原来。
 #
-# De pie hay que llevar dos segundos quieto y fuera de combate; sentado
-# (tecla Insert) el tick es cada segundo y el porcentaje mucho mayor.
+# 站立时需要静止 2 秒且脱离战斗；坐下（Insert 键）时每秒一个 tick，
+# 百分比也高得多。
 #
-#   por tick = maximo * (base + nivel * por_nivel) / 100
+#   每 tick = 最大值 * (基础值 + 等级 * 每级增量) / 100
 #
-# A nivel 1 de pie sale 0,5% cada dos segundos y sentado 2% cada segundo. A
-# nivel 300, 2% y 8%: la barra de MP se llena en unos 70 segundos de pie y en
-# unos 13 sentado.
-REGEN_PIE_BASE = 0.5          # % del maximo, a nivel 1
-REGEN_PIE_POR_NIVEL = 0.005   # % que se suma por cada nivel
+# 1 级站立每 2 秒 0.5%，坐下每秒 2%。300 级时分别为 2% 和 8%：
+# MP 条站立约 70 秒回满，坐下约 13 秒。
+REGEN_PIE_BASE = 0.5          # 1 级站立时占最大值的百分比
+REGEN_PIE_POR_NIVEL = 0.005   # 每级增加的百分比
 REGEN_SENTADO_BASE = 2.0
 REGEN_SENTADO_POR_NIVEL = 0.02
-REGEN_MINIMO_HP_PIE = 6       # los valores planos de antes, como suelo
+REGEN_MINIMO_HP_PIE = 6       # 以前的固定值，作为下限
 REGEN_MINIMO_MP_PIE = 6
 REGEN_MINIMO_HP_SENTADO = 12
-# Sentado el MP tenia el mismo suelo que de pie, seis, asi que a nivel 1
-# sentarse no servia de nada para el mana. Se sube a doce, como el HP.
+# 坐下时 MP 原本和站立一样是下限 6，导致 1 级坐下回蓝毫无意义。
+# 现提高到 12，与 HP 一致。
 REGEN_MINIMO_MP_SENTADO = 12
 
 
 def regenera(maximo: int, nivel: int, sentado: bool, es_hp: bool) -> int:
-    """Cuanto se recupera en un tick."""
+    """每个 tick 恢复多少。"""
     if sentado:
         pct = REGEN_SENTADO_BASE + nivel * REGEN_SENTADO_POR_NIVEL
         piso = REGEN_MINIMO_HP_SENTADO if es_hp else REGEN_MINIMO_MP_SENTADO
@@ -235,103 +226,91 @@ def regenera(maximo: int, nivel: int, sentado: bool, es_hp: bool) -> int:
     return max(piso, int(round(maximo * pct / 100.0)))
 
 # =====================================================================
-# MEJORAS DE EQUIPO (morteros, martillos, piensos y gemas)
+# 装备强化（研磨剂、锤子、饲料和宝石）
 # =====================================================================
-# Si es True, TODA mejora sale bien: morteros, piensos de montura y de
-# mascota, y martillos de perforar. Es para probar sin gastar cien objetos.
+# 为 True 时所有强化必定成功：研磨剂、坐骑与宠物饲料、打孔锤都适用。
+# 用于不想消耗上百个道具的测试。
 #
-# Con ella en False se usa mejoras.probabilidad(), que NO esta medida: no hay
-# ninguna captura de un fallo. Es una curva inventada que empieza segura y
-# baja hasta el 20% en la ultima mejora. En cuanto haya numeros de verdad se
-# cambia ahi.
+# 为 False 时使用 mejoras.probabilidad()，该概率并非实测：没有任何失败
+# 抓包，是自创曲线，从安全值开始，到最后一次强化降到 20%。一旦有真实
+# 数据，就改那里。
 MEJORAS_SIEMPRE_EXITO = True
 
-# Si es True, el martillo verde da el MAXIMO de todos los stats que puede dar
-# en vez de sortear cada uno dentro de su rango. El cuadro del juego enseña
-# esos rangos: "Attack 0 (0-210), Rigor 3 (0-54), Movement Speed 37 (0-40)".
+# 为 True 时绿色锤子直接给所有属性的最大值，而不是在每个属性的范围内
+# 随机。游戏界面会显示这些范围，例如
+# "Attack 0 (0-210), Rigor 3 (0-54), Movement Speed 37 (0-40)"。
 MARTILLO_VERDE_TODOS_LOS_STATS = True
 
-# El rango con el que entra el personaje: 1 es "Growing Power" y 20 "God's
-# Mouthpiece". Viaja en el byte 93 del 0x0002, pegado a los creditos, y NO se
-# calcula de ellos: los cortes entre un rango y otro no estan en los datos del
-# cliente, asi que lo decide el servidor.
+# 角色进入游戏时的等级：1 是 "Growing Power"，20 是 "God's Mouthpiece"。
+# 它随 0x0002 报文第 93 字节与功勋一起发送，但并不由功勋计算：
+# 等级分界线不在客户端数据中，因此由服务端决定。
 RANGO_INICIAL = 1
 
-# ID del consumible custom (Rank Promotion Medal, basado en el sprite 8921 de
-# la General's Medal 5873, agregado al final de item9.xml del update26) que
-# sube +1 rango automaticamente por cada uso (hasta el rango maximo 20).
-ITEM_MEDALLA_RANGO = 83266
+# 自定义消耗品 ID（晋升勋章，基于 General's Medal 5873 的精灵 8921）。
+# 台服真实的 83266 是“机兵蛋”，所以自定义物品必须避开该 ID。
+ITEM_MEDALLA_RANGO = 89992
 
 
 # =====================================================================
-# MUNICION DE ARQUEROS (Arcos + Flechas / Hondas + Bolitas)
+# 弓箭手弹药（弓 + 箭 / 弹弓 + 弹丸）
 # =====================================================================
-# Si es True (como en el servidor Global actual), las flechas y bolitas/balas
-# equipadas en la mano izquierda (ranura 4) son infinitas y no se gastan al atacar.
-# Si es False, cada disparo con arco u honda consume 1 unidad de municion.
+# 为 True（与当前 Global 服务器一致）时，装备在左手（槽位 4）的箭和
+# 弹丸/子弹无限，攻击时不消耗。
+# 为 False 时，每次用弓或弹弓射击消耗 1 个弹药。
 FLECHAS_INFINITAS = True
 
 
 # =====================================================================
-# MODO ESTACIONAL DEL CLIENTE Y ACTUALIZADOR LOCAL (START.EXE)
+# 客户端季节模式与本地更新器（START.EXE）
 # =====================================================================
-# Controla el tema visual del Angel Lyceum (map041.mpc) que el servidor
-# sincroniza automaticamente con el cliente local:
-#   - 'normal'    : Angel Lyceum clasico sin nieve (update25/map041.mpc)
-#   - 'navidad'   : Angel Lyceum nevado de Navidad (update26/map041.mpc)
-#   - 'halloween' : Angel Lyceum de Halloween (041halloween.mpc)
-#   - 'sakura'    : Angel Lyceum de cerezos en flor (041sakura.mpc)
-#   - 'verano'    : Angel Lyceum de festival de verano / Matsuri (041matsuri.mpc)
+# 控制 Angel Lyceum（map041.mpc）的视觉主题，服务端会自动同步到本地客户端：
+#   - 'normal'    ：经典无雪 Angel Lyceum（update25/map041.mpc）
+#   - 'navidad'   ：圣诞节雪景 Angel Lyceum（update26/map041.mpc）
+#   - 'halloween' ：万圣节 Angel Lyceum（041halloween.mpc）
+#   - 'sakura'    ：樱花季 Angel Lyceum（041sakura.mpc）
+#   - 'verano'    ：夏日祭 Angel Lyceum（041matsuri.mpc）
 MODO_ESTACION = 'normal'
 
-# Ruta local del cliente para sincronizar el modo estacional y el launcher START.EXE
-# Donde esta el cliente. Es solo una PISTA: si no esta ahi, el servidor lo
-# busca solo (cliente_local.ruta_cliente). Da por bueno cualquier directorio
-# que tenga Angel.exe y al menos un .pak, y mira en este orden: la variable
-# de entorno AO_CLIENTE, esta ruta, los sitios habituales de instalacion, y
-# los vecinos del propio repo -- que es lo normal, el cliente al lado del
-# servidor. Dejarla vacia tambien vale.
+# 本地客户端路径，用于同步季节模式和启动器 START.EXE。
+# 客户端所在位置。这里只是提示：如果路径不对，服务端会自行查找
+# （cliente_local.ruta_cliente）。只要目录里有 Angel.exe 和至少一个 .pak
+# 就会被接受，查找顺序为：环境变量 AO_CLIENTE、此路径、常见安装位置，
+# 以及仓库自身旁边的目录——通常客户端就放在服务端旁边。留空也可以。
 RUTA_CLIENTE = r'C:\AO\Angels Online'
 PUERTO_UPDATE_FTP = 2121
-# 8080 cae dentro de un intervalo TCP reservado por Windows en algunas
-# instalaciones (por ejemplo 8067-8166), lo que produce WinError 10013 aun
-# cuando ningun proceso lo este escuchando. 8280 conserva el mismo largo en
-# la URL parcheada de START.EXE y queda fuera de ese intervalo.
+# 在某些 Windows 安装中 8080 落在系统保留的 TCP 端口范围内
+# （例如 8067-8166），即使没有进程监听也会产生 WinError 10013。
+# 8280 在补丁后的 START.EXE URL 中长度相同，且不在该范围内。
 PUERTO_UPDATE_HTTP = 8280
 
 
-# A que nivel sale una mascota nueva. Los stats los saca de petattrib con su
-# clase y este nivel, y estan comprobados: una Battlemaid (item 20012) a
-# nivel 246 da 12100 de ataque, 15755 de defensa, 3137 de ataque magico,
-# 4431 de defensa magica, 1947 de rigor, 1127 de agilidad, 18775 de vida y
-# 9074 de mana, que es exactamente la ficha que enseñaba el juego.
+# 新宠物出现时的等级。属性由 petattrib 按职业和该等级计算，已验证：
+# Battlemaid（道具 20012）在 246 级时攻击 12100、防御 15755、
+# 魔法攻击 3137、魔法防御 4431、韧性 1947、敏捷 1127、生命 18775、
+# 魔法 9074，与游戏面板完全一致。
 #
-# A nivel 1 la mascota es inservible, asi que aqui se pone a que nivel
-# quieres que aparezcan las que da el comando /item.
+# 1 级宠物毫无用处，所以这里设置 /item 命令生成的宠物出现等级。
 MASCOTA_NIVEL_INICIAL = 1
 
-# Deja en blanco la pantalla del logo que sale al abrir el cliente.
-# Solo toca UPDATE21.PAK, y siempre deja un .bak antes.
+# 打开客户端时清空 logo 画面。
+# 只修改 UPDATE21.PAK，且总会先留一个 .bak 备份。
 QUITAR_LOGO_ARRANQUE = True
 
-# Quita las once reglas de exclusion entre ramas de habilidad (Life<->Wraith,
-# Chaos<->Earth, Meditate<->Enhance, Grapple<->Snipe y el trio
-# Mantle/Garment/Vestment). Son el atributo 互斥N de setting/eng/skill.xml;
-# el servidor nunca las comprobo, quien se negaba era el selector del
-# cliente. Se deja un skill.xml suelto en el cliente, y para deshacerlo
-# basta borrarlo.
+# 移除技能分支之间的 11 条互斥规则（Life<->Wraith、Chaos<->Earth、
+# Meditate<->Enhance、Grapple<->Snipe，以及 Mantle/Garment/Vestment 三系）。
+# 它们是 setting/eng/skill.xml 中的“互斥N”属性；服务端从未检查这些规则，
+# 拒绝的是客户端选择器。会在客户端留一个独立的 skill.xml，删除即可还原。
 RAMAS_SIN_EXCLUSION = True
 
-# Filtro de nombres de UPDATE21.PAK en vez del de update25.pak, que no deja
-# crear nombres con "e" ni otros normales (Danny, Jude). Ver
-# cliente_local.restaurar_filtro_nombres. Para deshacerlo, borrar el
-# setting/eng/strfilter.xml suelto del cliente.
+# 使用 UPDATE21.PAK 的名称过滤器，而不是 update25.pak 的过滤器；后者不允许
+# 创建带 "e" 或其他普通名字（Danny、Jude）。见
+# cliente_local.restaurar_filtro_nombres。要还原，删除客户端中独立的
+# setting/eng/strfilter.xml。
 FILTRO_NOMBRES_UPDATE21 = True
 
-# El servidor manda al cliente sus archivos cambiados (item9.xml, skill.xml,
-# strfilter.xml, logo...) como un parche normal del launcher: quien abra
-# START.EXE se lo baja solo y el launcher lo mete en su pak. Ver
-# parche_cliente.py y docs/ACTUALIZADOR_LAUNCHER_IGG.md. Con True se quita
-# del START.EXE el atajo de "ya tienes la ultima version" para que el updater
-# corra de verdad; con False todo queda como antes (solo cliente local).
+# 服务端把改过的文件（item9.xml、skill.xml、strfilter.xml、logo……）作为
+# 普通启动器补丁发给客户端：打开 START.EXE 的人会自动下载，启动器会将其
+# 写入 pak。见 parche_cliente.py 和 docs/ACTUALIZADOR_LAUNCHER_IGG.md。
+# 为 True 时从 START.EXE 移除“已是最新版本”的快捷判断，让更新器真正运行；
+# 为 False 时一切照旧（仅本地客户端）。
 ACTUALIZAR_CLIENTE_POR_LAUNCHER = True

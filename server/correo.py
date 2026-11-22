@@ -6,10 +6,13 @@ This client's mail has text and CC fields; inventory is not part of it.
 import hashlib
 import struct
 import time
+import localizacion
 
 
 def _key(s):return s.usuario.casefold(),int(s.personaje.char_id)
-def _str(text,size=17):return str(text).encode('latin-1','replace')[:size-1].ljust(size,b'\0')
+def _str(text,size=17):
+    return localizacion.codificar(
+        str(text),limite=size-1,legacy='latin-1').ljust(size,b'\0')
 
 
 def _schema(con):
@@ -52,7 +55,7 @@ def notificar(s):
     s.enviar(struct.pack('<HII',0x3f,s.personaje.char_id,unread))
     #5a3250 reads a count followed by NUL-terminated trusted names.
     s.enviar(struct.pack('<HII',0x40,s.personaje.char_id,len(trusted))+
-             b''.join(name.encode('latin-1','replace')+b'\0' for name in trusted))
+             b''.join(localizacion.codificar(name,legacy='latin-1')+b'\0' for name in trusted))
 
 
 def loaded(s):
@@ -69,16 +72,17 @@ def procesar(s,opcode,body,sessions):
     if getattr(s,'desconectado',False):return True
     if opcode==0x100:
         if not 90<=len(body)<=3000:return True
-        recipient=body[4:21].split(b'\0',1)[0].decode('latin-1')
+        recipient=localizacion.decodificar(body[4:21].split(b'\0',1)[0],legacy='latin-1')
         cc_count=struct.unpack_from('<I',body,21)[0]
         if not recipient or cc_count>50:return True
         end=body.find(b'\0',89)
         if end<0 or end-89>2047:return True
-        text=body[89:end].decode('latin-1');subject=body[46:79].split(b'\0',1)[0].decode('latin-1')
+        text=localizacion.decodificar(body[89:end],legacy='latin-1')
+        subject=localizacion.decodificar(body[46:79].split(b'\0',1)[0],legacy='latin-1')
         cc=body[end+1:].split(b'\0')
         if cc and cc[-1]==b'':cc.pop()
         if len(cc)!=cc_count or any(not n or len(n)>16 for n in cc):return True
-        names=list(dict.fromkeys([recipient]+[n.decode('latin-1') for n in cc]))
+        names=list(dict.fromkeys([recipient]+[localizacion.decodificar(n,legacy='latin-1') for n in cc]))
         now=time.time();digest=hashlib.sha256(body[4:]).hexdigest()
         deliveries=[];duplicate=False
         with cuentas._LOCK,cuentas._get_conn() as con:
@@ -118,7 +122,8 @@ def procesar(s,opcode,body,sessions):
             if opcode==0x102:
                 header=bytearray(70)
                 struct.pack_into('<IHI',header,0,s.personaje.char_id,0 if row else 1,ident)
-                packets.append(struct.pack('<H',0x3d)+header+((row[0].encode('latin-1','replace')+b'\0') if row else b'\0'))
+                packets.append(struct.pack('<H',0x3d)+header+(
+                    (localizacion.codificar(row[0],limite=2047,legacy='latin-1')+b'\0') if row else b'\0'))
                 if row:
                     changed=bool(con.execute('UPDATE social_mail SET read=1 WHERE owner=? AND character=? AND id=? AND read=0',(*_key(s),ident)).rowcount)
             else:
@@ -126,7 +131,8 @@ def procesar(s,opcode,body,sessions):
                 packets.append(struct.pack('<HIIH',0x3e,s.personaje.char_id,ident,0 if changed else 1))
         else:
             if len(body)!=38:return True
-            name=body[21:38].split(b'\0',1)[0].decode('latin-1').strip()
+            name=localizacion.decodificar(
+                body[21:38].split(b'\0',1)[0],legacy='latin-1').strip()
             if not name:return True
             con.execute('INSERT OR REPLACE INTO social_filters VALUES(?,?,?,?)',(*_key(s),name.casefold(),int(opcode==0x106)))
             changed=True

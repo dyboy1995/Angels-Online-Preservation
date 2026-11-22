@@ -43,7 +43,7 @@ def test_blueprint_updates_client_immediately_without_map_or_window_reload(world
 @pytest.mark.parametrize('branch,skill',[('weapon',26),('armor',27),('sewing',28),('craft',29),('cooking',31),('all',None)])
 def test_gm_learns_exact_branch_and_level_persists_and_updates_now(world,branch,skill):
     s=world.player(items={20:35});before=copy.deepcopy(s.inventario)
-    expected={i for i,r in hs.xml_rows('make.xml').items() if 0<i<=4096
+    expected={i for i,r in hs.xml_rows('make.xml',include_big5=True).items() if 0<i<=4096
               and int(r['\u6280\u80fd1']) in ({skill} if skill else set(sites.SKILLS.values()))
               and int(r['\u7b49\u7d1a1'])<=200}
     assert app._probar_gm(s,('/recipes %s 200'%branch).encode(),'test')

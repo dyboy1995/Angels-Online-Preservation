@@ -32,12 +32,13 @@ class TestBranchIdentity(unittest.TestCase):
     def test_native_xml_confirms_weapon_armor_and_class_points(self):
         rows = {int(row.get('編號')): row.attrib for row in ET.fromstring(skills._xml_de_habilidades())
                 if (row.get('編號') or '').isdigit()}
-        self.assertEqual(rows[30]['名稱'], 'ShadowBlade')
+        self.assertIn(rows[30]['名稱'], ('ShadowBlade', '影刃'))
         self.assertEqual(rows[30]['pt14'], '10')
-        self.assertEqual(rows[32]['名稱'], 'Mantle')
+        self.assertIn(rows[32]['名稱'], ('Mantle', '轻装', '輕裝'))
         self.assertEqual(rows[32]['防禦'], '3')
         self.assertEqual(rows[32]['負重'], '60')
-        self.assertEqual({sid: row['名稱'] for sid, row in rows.items()}, ramas.NOMBRES)
+        self.assertEqual(set(rows), set(ramas.NOMBRES))
+        self.assertTrue(all(row.get('名稱') for row in rows.values()))
 
     def test_only_shadowblade_receives_starter_spells(self):
         expected = {5401, 5406, 5411}

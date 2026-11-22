@@ -9,6 +9,7 @@ import itertools
 import struct
 import time
 from dataclasses import dataclass, field
+import localizacion
 
 _ROOMS = {}
 _IDS = itertools.count(1)
@@ -19,7 +20,9 @@ SERVER_ID = 16
 
 def _key(s): return s.usuario.casefold(), int(s.personaje.char_id)
 def _live(s): return getattr(s, 'personaje', None) is not None and not getattr(s, 'desconectado', False)
-def _text(s, n=17): return str(s).encode('latin-1', 'replace')[:n-1].ljust(n, b'\0')
+def _text(s, n=17):
+    return localizacion.codificar(
+        str(s), limite=n - 1, legacy='latin-1').ljust(n, b'\0')
 def _notice(s, text):
     import clases
     s.enviar(clases.aviso(text, tipo=0))
@@ -152,7 +155,8 @@ def procesar(s, opcode, body, sessions):
     if opcode == 0x120:
         if len(body) != 46 or body[4] not in (6, 8): return True
         kind = body[4]
-        title = body[9:42].split(b'\0', 1)[0].decode('latin-1').strip()
+        title = localizacion.decodificar(
+            body[9:42].split(b'\0', 1)[0], legacy='latin-1').strip()
         target_id = struct.unpack_from('<I', body, 42)[0]
         if len([r for r in _ROOMS.values() if key in r.members]) >= 10:
             _notice(s, 'You already have too many conversations open.'); return True
@@ -210,13 +214,14 @@ def procesar(s, opcode, body, sessions):
     if room is None or room.kind != body[4] or room.members.get(key) is not s: return True
     raw = body[9:]
     if not 1 <= len(raw) <= 301 or raw[-1] != 0 or b'\0' in raw[:-1]: return True
-    text = raw[:-1].decode('latin-1').strip()
+    text = localizacion.decodificar(raw[:-1], legacy='latin-1').strip()
     if not text: return True
     now = time.monotonic()
     if now - room.last_message.get(key, -1e10) < .2: return True
     room.last_message[key] = now
     packet = struct.pack('<HIBI17s', 0x126, s.personaje.char_id, room.kind,
-                         room.ident, _text(s.personaje.nombre)) + text.encode('latin-1') + b'\0'
+                         room.ident, _text(s.personaje.nombre)) + localizacion.codificar(
+                             text, limite=300, legacy='latin-1') + b'\0'
     recipients=set()
     for target in list(room.members.values()):
         if target is s or not _blocked(s, target):

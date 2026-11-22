@@ -51,18 +51,9 @@ _RAIZ = pathlib.Path(__file__).resolve().parent.parent
 
 
 def _ultimo(nombre):
-    """El archivo de setting/eng/ del update mas reciente que lo trae."""
-    mejor = None
-    for carpeta in (_RAIZ / 'extracted_paks').iterdir():
-        m = re.fullmatch(r'update(\d*)', carpeta.name.lower())
-        if not m:
-            continue
-        p = carpeta / 'setting' / 'eng' / nombre
-        if p.is_file():
-            n = int(m.group(1) or 0)
-            if mejor is None or n > mejor[0]:
-                mejor = (n, p)
-    return mejor[1] if mejor else None
+    """La tabla vigente del idioma del cliente."""
+    import house_services
+    return house_services.ruta_tabla(nombre)
 
 
 def _filas(nombre, etiqueta, campo):

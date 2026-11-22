@@ -82,7 +82,9 @@ def _spawn(npc):
         body=bytearray.fromhex(original['hex'])
         struct.pack_into('<I',body,0,npc['entity_id'])
         struct.pack_into('<II',body,8,*npc['tile'])
-        body[16:32]=npc['nombre'].encode('ascii')[:16].ljust(16,b'\0')
+        import localizacion
+        body[16:32]=localizacion.codificar(
+            npc['nombre'],limite=16,legacy='ascii').ljust(16,b'\0')
         return struct.pack('<H',8)+bytes(body)
     return login._npc_spawn(npc['entity_id'],npc['npc_type'],npc['nombre'],tuple(npc['tile']),
                             sprite=npc['sprite'],klass=200,direccion=npc['direccion'])

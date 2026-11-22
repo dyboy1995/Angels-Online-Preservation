@@ -92,6 +92,7 @@ td:last-child{min-width:175px}
 .server-name{display:block;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
 .badge{display:inline-flex;align-items:center;margin:0 4px 2px 0;padding:2px 8px;border:1px solid var(--line);
   border-radius:999px;background:#f3f8fa;color:#4f6878;font-size:12px;line-height:1.55;white-space:nowrap}
+.badge.group{background:#eef2f6;border-color:#d2dce5;color:#3e5668;font-weight:700}
 .badge.kind{background:var(--accent-soft);border-color:#c6dfec;color:#275e78}
 .badge.q-white{background:#f3f5f7;border-color:#d7dee4;color:#566772}
 .badge.q-green{background:#eaf6ed;border-color:#c8e4d0;color:#356b45}
@@ -171,7 +172,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
       </div>
       <p class="build">数据生成于 __GENERATED_AT__<br>不连接游戏 · 不执行 GM 命令</p>
     </div>
-    <p class="lead">按 ID、中文名、服务端名或分类检索；可组合等级区间、品质和中文映射筛选，点击表头或使用排序下拉。查到 ID 后复制 <code>/item ID 1</code>，在 Preservation 服务端使用。</p>
+    <p class="lead">按 ID、中文名、服务端名或分类检索；分类下拉先按武器、防具、宠物、坐骑等大类分组，展开后可选轻甲、法袍、饰品等细分，再组合等级区间、品质和中文映射筛选。查到 ID 后复制 <code>/item ID 1</code>，在 Preservation 服务端使用。</p>
     <div class="stats" id="summary" aria-label="目录概况"></div>
     <div class="note">
       <strong>有记录不等于可用或可掉落。</strong>缺中文映射、测试/隐藏或新版本道具请先用小号核验。
@@ -189,13 +190,13 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
         <label class="field search-field">
           <span>搜索道具</span>
           <span class="field-hint" id="search-hint">ID、中文名、服务端名或分类；空格分隔的关键词需同时匹配</span>
-          <input id="query" type="search" aria-describedby="search-hint" placeholder="例如：19814、药水、Superwing、劍">
+          <input id="query" type="search" aria-describedby="search-hint" placeholder="例如：19814、药水、饰品、防具、Superwing">
         </label>
         <button id="reset" class="secondary reset" type="button">清除筛选</button>
       </div>
       <div class="filter-grid">
         <label class="field">分类
-          <select id="category" aria-label="按道具分类筛选"><option value="">全部分类</option></select>
+          <select id="category" aria-label="按大类或细分筛选"><option value="">全部分类</option></select>
         </label>
         <label class="field">品质
           <select id="quality" aria-label="按品质筛选"><option value="">全部品质</option></select>
@@ -217,8 +218,8 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
             <option value="zh-desc">中文名 · Z 到 A</option>
             <option value="en-asc">服务端名 · A 到 Z</option>
             <option value="en-desc">服务端名 · Z 到 A</option>
-            <option value="kind-asc">分类 · A 到 Z</option>
-            <option value="kind-desc">分类 · Z 到 A</option>
+            <option value="kind-asc">分类 · 按大类顺序</option>
+            <option value="kind-desc">分类 · 按大类逆序</option>
             <option value="quality-desc">品质 · 高到低</option>
             <option value="quality-asc">品质 · 低到高</option>
           </select>
@@ -285,7 +286,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
           <button class="secondary" type="submit">前往</button>
         </form>
       </nav>
-      <p class="footnote">等级字段优先采用“等级限制”，缺失时采用物品等级；排序时空值始终放在最后，少量原始负等级（常见于测试或特殊道具）仍按数值参与排序。设置最低/最高等级会排除没有等级字段的记录。每页可选 20、50、100 或 200 条。ID 重复时按服务端查询顺序选取首条。原始图标版目录见项目根目录 <code>items.html</code>。</p>
+      <p class="footnote">分类下拉按一级大类分组，展开后显示细分类；“防具”下分为轻甲、重甲、法袍、铠甲、其他衣服，以及头饰、手套、鞋子、披风、饰品、盾牌、背包、徽章。衣服类细分由物品名称推断，可能与客户端原始“衣服”分类不完全一致。等级字段优先采用“等级限制”，缺失时采用物品等级；排序时空值始终放在最后，少量原始负等级（常见于测试或特殊道具）仍按数值参与排序。每页可选 20、50、100 或 200 条。ID 重复时按服务端查询顺序选取首条。原始图标版目录见项目根目录 <code>items.html</code>。</p>
     </section>
   </main>
 </div>
@@ -311,6 +312,134 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     ['黃', 'q-yellow'], ['黄', 'q-yellow'], ['金', 'q-gold'],
     ['橙', 'q-orange'], ['紅', 'q-red'], ['红', 'q-red'],
   ]);
+  const groupDefinitions = [
+    {
+      key: 'weapon', label: '武器', short: '武器',
+      kinds: ['劍', '刀', '斧', '錘', '槍', '杖', '弓箭', '彈弓', '影刃'],
+    },
+    {
+      key: 'armor', label: '防具', short: '防具',
+      kinds: ['衣服', '頭飾', '手套', '鞋子', '披風', '飾品', '徽章', '背包', '盾'],
+    },
+    {
+      key: 'pet', label: '宠物', short: '宠物',
+      kinds: ['寵物', '寵物武器', '寵物飾品', '寵物防具', '寵物寶石', '寵物強化',
+        '寵物復活', '寵物裝備', '抓寵空蛋', '怪物蛋', '寵物經驗球', '強化飼料'],
+    },
+    {key: 'mount', label: '坐骑', short: '坐骑', kinds: ['座騎']},
+    {
+      key: 'consumable', label: '消耗品', short: '消耗品',
+      kinds: ['一般', '經驗卷', '經驗球', '技能經驗球', '計時道具'],
+    },
+    {
+      key: 'craft', label: '配方与材料', short: '配方材料',
+      kinds: ['配方', '卷軸', '訂單', '寶石', '彈藥', '箭矢', '打孔道具', '強化道具',
+        '附魔', '融合劑', 'DNA道具', '特殊碎片', '地圖碎片', '挖寶石道具'],
+    },
+    {
+      key: 'gift', label: '礼包与卡片', short: '礼包卡片',
+      kinds: ['紅包', '禮物', '扭蛋', '卡片', '字卡', '表情卡'],
+    },
+    {key: 'fashion', label: '时装外观', short: '时装', kinds: ['紙娃娃', '對話泡泡']},
+    {key: 'mecha', label: '机甲', short: '机甲', kinds: ['機甲', '機甲零件']},
+    {key: 'housing', label: '家具家园', short: '家具', kinds: ['傢俱', '房屋', '房屋外觀']},
+    {key: 'quest', label: '任务与隐藏', short: '任务隐藏', kinds: ['隱藏']},
+    {key: 'farm', label: '农场', short: '农场', kinds: ['農場種子', '加速肥料', '驅蟲劑']},
+    {
+      key: 'tool', label: '工具与杂项', short: '工具杂项',
+      kinds: ['幸運骰', '魔力骰', '星盤金幣抽', '星盤賓果', '小鋼珠', '小遊戲道具',
+        '更名道具', '鐵鍬', '釣竿', '魯易浮標', '防禦塔', '儲值道具', '金錢', '未分类'],
+    },
+  ];
+  const groups = new Map(groupDefinitions.map(group => [group.key, group]));
+  const groupOrder = new Map(groupDefinitions.map((group, index) => [group.key, index]));
+  const groupOfKind = new Map();
+  for (const group of groupDefinitions) {
+    for (const kind of group.kinds) groupOfKind.set(kind, group.key);
+  }
+  const kindAliases = {
+    '劍': '剑', '錘': '锤', '槍': '枪', '彈弓': '弹弓',
+    '衣服': '护甲', '頭飾': '头饰', '鞋子': '靴子', '披風': '披风',
+    '飾品': '饰品 首饰', '背包': '包包', '盾': '盾牌',
+    '座騎': '坐骑', '寵物': '宠物', '寵物武器': '宠物武器',
+    '寵物飾品': '宠物饰品 宠物首饰', '寵物防具': '宠物防具',
+    '寵物寶石': '宠物宝石', '寵物強化': '宠物强化', '寵物復活': '宠物复活',
+    '寵物裝備': '宠物装备', '抓寵空蛋': '抓宠空蛋', '怪物蛋': '怪物蛋',
+    '寵物經驗球': '宠物经验球', '強化飼料': '宠物饲料',
+    '機甲': '机甲', '機甲零件': '机甲零件',
+    '經驗卷': '经验卷', '經驗球': '经验球', '技能經驗球': '技能经验球',
+    '計時道具': '计时道具', '卷軸': '卷轴 技能卷轴', '訂單': '订单',
+    '寶石': '宝石', '彈藥': '材料 矿石 弹药', '箭矢': '箭矢 箭',
+    '打孔道具': '打孔', '強化道具': '强化道具', '附魔': '附魔',
+    '融合劑': '融合剂', '特殊碎片': '碎片', '地圖碎片': '地图碎片',
+    '挖寶石道具': '挖宝道具', '紅包': '红包', '禮物': '礼物', '扭蛋': '扭蛋',
+    '紙娃娃': '时装 纸娃娃', '對話泡泡': '对话框',
+    '傢俱': '家具', '房屋': '房屋', '房屋外觀': '房屋外观',
+    '農場種子': '农场种子', '加速肥料': '肥料', '驅蟲劑': '驱虫剂',
+    '隱藏': '隐藏 任务', '幸運骰': '幸运骰', '魔力骰': '魔力骰',
+    '小遊戲道具': '小游戏', '更名道具': '改名', '鐵鍬': '铁锹 铲子',
+    '釣竿': '鱼竿 钓鱼', '魯易浮標': '浮标', '防禦塔': '防御塔',
+    '儲值道具': '充值', '金錢': '金币', '星盤金幣抽': '星盘',
+    '星盤賓果': '星盘', '小鋼珠': '小钢珠',
+  };
+  const kindLabels = {
+    'DNA道具': 'DNA道具', '一般': '一般', '傢俱': '家具', '儲值道具': '充值道具',
+    '刀': '刀', '劍': '剑', '加速肥料': '加速肥料', '卡片': '卡片', '卷軸': '卷轴',
+    '地圖碎片': '地图碎片', '字卡': '字卡', '寵物': '宠物（通用）', '寵物寶石': '宠物宝石',
+    '寵物強化': '宠物强化', '寵物復活': '宠物复活', '寵物武器': '宠物武器',
+    '寵物經驗球': '宠物经验球', '寵物裝備': '宠物装备', '寵物防具': '宠物防具',
+    '寵物飾品': '宠物饰品', '寶石': '宝石', '對話泡泡': '对话泡泡',
+    '小遊戲道具': '小游戏道具', '小鋼珠': '小钢珠', '幸運骰': '幸运骰', '座騎': '坐骑',
+    '弓箭': '弓', '強化道具': '强化道具', '強化飼料': '强化饲料', '彈弓': '弹弓',
+    '彈藥': '弹药', '影刃': '影刃', '徽章': '徽章', '怪物蛋': '怪物蛋', '房屋': '房屋',
+    '房屋外觀': '房屋外观', '手套': '手套', '打孔道具': '打孔道具', '扭蛋': '扭蛋',
+    '技能經驗球': '技能经验球', '抓寵空蛋': '抓宠空蛋', '披風': '披风',
+    '挖寶石道具': '挖宝石道具', '斧': '斧', '星盤賓果': '星盘宾果',
+    '星盤金幣抽': '星盘金币抽', '更名道具': '更名道具', '未分类': '未分类', '杖': '杖',
+    '槍': '枪', '機甲': '机甲', '機甲零件': '机甲零件', '特殊碎片': '特殊碎片',
+    '盾': '盾牌', '禮物': '礼物', '箭矢': '箭矢', '紅包': '红包', '紙娃娃': '纸娃娃',
+    '經驗卷': '经验卷', '經驗球': '经验球', '背包': '背包', '融合劑': '融合剂',
+    '衣服': '衣服', '表情卡': '表情卡', '訂單': '订单', '計時道具': '计时道具',
+    '農場種子': '农场种子', '配方': '配方', '金錢': '金币', '釣竿': '钓竿', '錘': '锤',
+    '鐵鍬': '铁锹', '防禦塔': '防御塔', '附魔': '附魔', '隱藏': '隐藏', '鞋子': '鞋子',
+    '頭飾': '头饰', '飾品': '饰品', '驅蟲劑': '驱虫剂', '魔力骰': '魔力骰',
+    '魯易浮標': '鲁易浮标',
+  };
+  const fineOrders = {
+    weapon: ['剑', '刀', '斧', '锤', '枪', '杖', '弓', '弹弓', '影刃'],
+    armor: ['轻甲', '重甲', '法袍', '铠甲', '其他衣服', '头饰', '手套', '鞋子',
+      '披风', '饰品', '盾牌', '背包', '徽章'],
+    pet: ['宠物（通用）', '怪物蛋', '抓宠空蛋', '宠物武器', '宠物防具', '宠物饰品',
+      '宠物宝石', '宠物强化', '强化饲料', '宠物复活', '宠物装备', '宠物经验球'],
+    mount: ['坐骑'],
+    consumable: ['一般', '经验卷', '经验球', '技能经验球', '计时道具'],
+    craft: ['配方', '卷轴', '订单', '打孔道具', '强化道具', '附魔', '融合剂', 'DNA道具',
+      '宝石', '弹药', '箭矢', '特殊碎片', '地图碎片', '挖宝石道具'],
+    gift: ['红包', '礼物', '扭蛋', '卡片', '字卡', '表情卡'],
+    fashion: ['纸娃娃', '对话泡泡'],
+    mecha: ['机甲', '机甲零件'],
+    housing: ['家具', '房屋', '房屋外观'],
+    quest: ['隐藏'],
+    farm: ['农场种子', '加速肥料', '驱虫剂'],
+    tool: ['幸运骰', '魔力骰', '星盘金币抽', '星盘宾果', '小钢珠', '小游戏道具',
+      '更名道具', '铁锹', '钓竿', '鲁易浮标', '防御塔', '充值道具', '金币', '未分类'],
+  };
+  const fineOrderIndex = new Map(
+    Object.entries(fineOrders).map(([key, labels]) => [key, new Map(labels.map((label, index) => [label, index]))]),
+  );
+
+  function fineKindOf(item) {
+    if (item.kind === '衣服') {
+      const chinese = item.zh || '';
+      const english = (item.en || '').toLowerCase();
+      if (chinese.includes('袍') || /gown|robe|incantation clothes|magic clothes/.test(english)) return '法袍';
+      if (chinese.includes('轻') || /\blight\b/.test(english)) return '轻甲';
+      if (chinese.includes('重') || /heavy|weighty|thick/.test(english)) return '重甲';
+      if (chinese.includes('甲') || chinese.includes('铠') || /armor|cuirass|mail|plate/.test(english)) return '铠甲';
+      return '其他衣服';
+    }
+    return kindLabels[item.kind] || item.kind;
+  }
 
   const query = document.getElementById('query');
   const category = document.getElementById('category');
@@ -357,7 +486,10 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     return qualityRank.get(value) ?? 50;
   }
 
-  const kindCounts = new Map();
+  const fineCountsByGroup = new Map();
+  const fineKeys = new Set();
+  const groupCounts = new Map();
+  const categoryFilters = new Map();
   const qualityCounts = new Map();
   let namedCount = 0;
   let describedCount = 0;
@@ -366,11 +498,18 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
   for (const item of items) {
     if (!item.kind) item.kind = '未分类';
     item._level = parseLevel(item.level);
-    item._search = `${item.id} ${item.zh} ${item.en} ${item.kind} ${item.quality}`.toLowerCase();
+    item._group = groupOfKind.get(item.kind) || 'tool';
+    item._fineKind = fineKindOf(item);
+    const group = groups.get(item._group);
+    item._search = `${item.id} ${item.zh} ${item.en} ${item.kind} ${item._fineKind} ${item.quality} ${group.short} ${kindLabels[item.kind] || ''} ${kindAliases[item.kind] || ''}`.toLowerCase();
     if (item.zh) namedCount += 1;
     if (item.description) describedCount += 1;
     if (item._level !== null) leveledCount += 1;
-    kindCounts.set(item.kind, (kindCounts.get(item.kind) || 0) + 1);
+    groupCounts.set(item._group, (groupCounts.get(item._group) || 0) + 1);
+    if (!fineCountsByGroup.has(item._group)) fineCountsByGroup.set(item._group, new Map());
+    const groupKinds = fineCountsByGroup.get(item._group);
+    groupKinds.set(item._fineKind, (groupKinds.get(item._fineKind) || 0) + 1);
+    fineKeys.add(`${item._group}\u0000${item._fineKind}`);
     if (item.quality) qualityCounts.set(item.quality, (qualityCounts.get(item.quality) || 0) + 1);
   }
 
@@ -384,7 +523,8 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
       [namedCount, '有中文名'],
       [describedCount, '有说明'],
       [leveledCount, '有等级字段'],
-      [kindCounts.size, '个分类'],
+      [groupCounts.size, '个大类'],
+      [fineKeys.size, '个细分'],
     ];
     const fragment = document.createDocumentFragment();
     for (const [value, label] of stats) {
@@ -401,20 +541,37 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
   }
 
   function populateCategories() {
-    const entries = [...kindCounts.entries()];
-    entries.sort((left, right) => right[1] - left[1] || collator.compare(left[0], right[0]));
-    const common = entries.slice(0, 12);
-    const others = entries.slice(12).sort((left, right) => collator.compare(left[0], right[0]));
-    const buildGroup = (label, list) => {
-      const group = document.createElement('optgroup');
-      group.label = label;
-      for (const [name, total] of list) {
-        group.append(new Option(`${name}（${fmt.format(total)}）`, name));
+    category.replaceChildren(new Option('全部分类', ''));
+    categoryFilters.clear();
+    for (const group of groupDefinitions) {
+      const total = groupCounts.get(group.key) || 0;
+      if (!total) continue;
+      const entries = [...(fineCountsByGroup.get(group.key) || new Map()).entries()];
+      const preferred = fineOrders[group.key] || [];
+      const preferredIndex = new Map(preferred.map((label, index) => [label, index]));
+      entries.sort((left, right) => {
+        const leftIndex = preferredIndex.has(left[0]) ? preferredIndex.get(left[0]) : preferred.length;
+        const rightIndex = preferredIndex.has(right[0]) ? preferredIndex.get(right[0]) : preferred.length;
+        return leftIndex - rightIndex || right[1] - left[1] || collator.compare(left[0], right[0]);
+      });
+      const optionGroup = document.createElement('optgroup');
+      optionGroup.label = entries.length > 1 ? `${group.label}（${fmt.format(total)}）` : group.label;
+      if (entries.length === 1) {
+        const groupValue = `group:${group.key}`;
+        categoryFilters.set(groupValue, {group: group.key, fine: null});
+        optionGroup.append(new Option(`全部${group.short}（${fmt.format(total)}）`, groupValue));
+      } else {
+        const groupValue = `group:${group.key}`;
+        categoryFilters.set(groupValue, {group: group.key, fine: null});
+        optionGroup.append(new Option(`全部${group.short}`, groupValue));
+        entries.forEach(([label, count], index) => {
+          const value = `fine:${group.key}:${index}`;
+          categoryFilters.set(value, {group: group.key, fine: label});
+          optionGroup.append(new Option(`${label}（${fmt.format(count)}）`, value));
+        });
       }
-      return group;
-    };
-    if (common.length) category.append(buildGroup('常用分类', common));
-    if (others.length) category.append(buildGroup('其他分类', others));
+      category.append(optionGroup);
+    }
   }
 
   function populateQualities() {
@@ -488,10 +645,16 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
     }
 
     const categoryCell = cell(row, '');
+    const group = groups.get(item._group);
+    const groupBadge = document.createElement('span');
+    groupBadge.className = 'badge group';
+    groupBadge.textContent = group.short;
+    groupBadge.title = group.label;
     const kindBadge = document.createElement('span');
     kindBadge.className = 'badge kind';
-    kindBadge.textContent = item.kind;
-    categoryCell.append(kindBadge);
+    kindBadge.textContent = item._fineKind;
+    kindBadge.title = `客户端原始分类：${item.kind}`;
+    categoryCell.append(groupBadge, kindBadge);
     if (item.quality) {
       const qualityBadge = document.createElement('span');
       qualityBadge.className = `badge ${qualityClass.get(item.quality) || 'q-other'}`;
@@ -603,9 +766,14 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
           comparison = compareNullable(left.en, right.en, direction, (a, b) => collator.compare(a, b));
           break;
         case 'kind':
-          comparison = compareNullable(left.kind, right.kind, direction, (a, b) => collator.compare(a, b));
+          comparison = (groupOrder.get(left._group) - groupOrder.get(right._group)) * direction;
           if (!comparison) {
-            comparison = compareNullable(rankOf(left.quality), rankOf(right.quality), direction, (a, b) => a - b);
+            const leftOrder = fineOrderIndex.get(left._group);
+            const rightOrder = fineOrderIndex.get(right._group);
+            const leftIndex = leftOrder?.get(left._fineKind) ?? 99;
+            const rightIndex = rightOrder?.get(right._fineKind) ?? 99;
+            comparison = (leftIndex - rightIndex) * direction;
+            if (!comparison) comparison = collator.compare(left._fineKind, right._fineKind) * direction;
           }
           break;
         default:
@@ -634,7 +802,7 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
 
   function filterAndRender() {
     const words = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const selectedKind = category.value;
+    const categoryFilter = categoryFilters.get(category.value) || null;
     const selectedQuality = quality.value;
     const selectedCoverage = coverage.value;
     const minimum = readNumber(levelMin);
@@ -652,7 +820,8 @@ tbody details p{margin:8px 0 0;padding-left:10px;border-left:2px solid var(--lin
       filtered = [];
     } else {
       filtered = items.filter(item => {
-        if (selectedKind && item.kind !== selectedKind) return false;
+        if (categoryFilter && item._group !== categoryFilter.group) return false;
+        if (categoryFilter && categoryFilter.fine && item._fineKind !== categoryFilter.fine) return false;
         if (selectedQuality === '__none__') {
           if (item.quality) return false;
         } else if (selectedQuality && item.quality !== selectedQuality) {

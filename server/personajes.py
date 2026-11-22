@@ -41,7 +41,9 @@ MP_MAX_INICIAL = 154
 def parsear_creacion(cuerpo: bytes) -> dict:
     ranura = struct.unpack_from('<I', cuerpo, 0)[0] if len(cuerpo) >= 4 else 0
     fin = cuerpo.find(b'\x00', 6)
-    nombre = cuerpo[6:fin if fin > 6 else 6].decode('ascii', 'replace').strip()
+    import localizacion
+    nombre = localizacion.decodificar(
+        cuerpo[6:fin if fin > 6 else 6], legacy='ascii').strip()
     # Los bytes +1..+5 llevan lo que el jugador eligio en el dialogo de
     # creacion (genero, peinado, etc.). Antes se tiraban y la apariencia
     # quedaba SIEMPRE en [0,0,0,8,8], que el cliente dibuja como mujer.

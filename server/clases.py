@@ -52,10 +52,18 @@ def _cargar():
             raw = json.loads(f_json.read_text(encoding='utf-8'))
             for k, v in (raw.get('skill_names') or {}).items():
                 _SKILLS[int(k)] = v
-            if _SKILLS:
-                return _SKILLS
         except Exception:
             pass
+    try:
+        import house_services
+        for sid, row in house_services.xml_rows('skill.xml').items():
+            nombre = str(row.get('名稱') or '').strip()
+            if nombre:
+                _SKILLS[int(sid)] = nombre
+    except Exception:
+        pass
+    if _SKILLS:
+        return _SKILLS
     for pak in ('UPDATE18', 'UPDATE13', 'data1'):
         f = PAKS / pak / 'setting' / 'eng' / 'skill.xml'
         if not f.exists():
@@ -115,10 +123,26 @@ def _cargar_hechizos():
             raw = json.loads(f_json.read_text(encoding='utf-8'))
             for rama, lst in (raw.get('hechizos_nivel_1') or {}).items():
                 _HECHIZOS[rama] = [(int(x[0]), str(x[1])) for x in lst]
-            if _HECHIZOS:
-                return _HECHIZOS
         except Exception:
             pass
+    desde_xml = {}
+    try:
+        import house_services
+        for mid, row in house_services.xml_rows('magic.xml').items():
+            if (str(row.get('技能等限') or '') != '1'
+                    or str(row.get('法術等級') or '') != '1'):
+                continue
+            rama = str(row.get('技能限制1') or '').strip()
+            nombre = str(row.get('名稱') or '').strip()
+            if rama and nombre and not nombre.lower().startswith('test-'):
+                desde_xml.setdefault(rama, []).append((int(mid), nombre))
+    except Exception:
+        pass
+    if desde_xml:
+        _HECHIZOS.update(desde_xml)
+        for valores in _HECHIZOS.values():
+            valores.sort()
+        return _HECHIZOS
     for pak in ('update26', 'UPDATE18', 'data1'):
         f = PAKS / pak / 'setting' / 'eng' / 'magic.xml'
         if not f.exists():
@@ -375,10 +399,11 @@ def aviso(texto: str, tipo: int = 7, msg_id: int = MSG_TEXTO) -> bytes:
 
 def chat_publico(entity_id: int, canal: int, nombre: str, texto: str) -> bytes:
     """S2C 0x0128 para los canales que usan una linea normal de chat."""
+    import localizacion
     if int(canal) not in (2, 10):
         raise ValueError('canal de chat no soportado')
-    autor = str(nombre or '').encode('latin-1', 'replace')[:16].ljust(17, b'\x00')
-    mensaje = str(texto or '').encode('latin-1', 'replace')[:1000] + b'\x00'
+    autor = localizacion.codificar(nombre or '', limite=16, legacy='latin-1').ljust(17, b'\x00')
+    mensaje = localizacion.codificar(texto or '', limite=1000, legacy='latin-1') + b'\x00'
     return struct.pack('<HIB17s', 0x0128, int(entity_id), int(canal), autor) + mensaje
 
 
@@ -395,11 +420,11 @@ def chat_super_broadcast(entity_id: int, nombre: str, texto: str,
     Los paquetes oficiales usan ``'0'`` o ``'1'``; no debe fijarse siempre a
     uno porque eso dibuja el avatar equivocado.
     """
-    autor = str(nombre or '').encode('latin-1', 'replace')[:16].ljust(17, b'\x00')
+    import localizacion
+    autor = localizacion.codificar(nombre or '', limite=16, legacy='latin-1').ljust(17, b'\x00')
     selector = b'1' if int(portrait_selector or 0) else b'0'
-    mensaje = selector + str(texto or '').encode('latin-1', 'replace')[:999] + b'\x00'
+    mensaje = selector + localizacion.codificar(texto or '', limite=999, legacy='latin-1') + b'\x00'
     if sistema:
-        import localizacion
         autor = localizacion.codificar(nombre or '', limite=16, legacy='latin-1').ljust(17, b'\x00')
         mensaje = selector + localizacion.codificar(texto or '', limite=999, legacy='latin-1') + b'\x00'
     return struct.pack('<HIB17s', 0x0128, int(entity_id), 11, autor) + mensaje
@@ -424,10 +449,11 @@ def chat_trade(entity_id: int, nombre: str, texto: str) -> bytes:
 
 def chat_privado(entity_id: int, canal: int, nombre: str, texto: str) -> bytes:
     """S2C 0x0126 para League=4, Team=5 y Marriage=14."""
+    import localizacion
     if int(canal) not in (4, 5, 14):
         raise ValueError('canal privado no soportado')
-    autor = str(nombre or '').encode('latin-1', 'replace')[:16].ljust(17, b'\x00')
-    mensaje = str(texto or '').encode('latin-1', 'replace')[:1000] + b'\x00'
+    autor = localizacion.codificar(nombre or '', limite=16, legacy='latin-1').ljust(17, b'\x00')
+    mensaje = localizacion.codificar(texto or '', limite=1000, legacy='latin-1') + b'\x00'
     return struct.pack('<HIBI17s', 0x0126, int(entity_id), int(canal), 0, autor) + mensaje
 
 
@@ -453,16 +479,18 @@ def chat_marriage(entity_id: int, nombre: str, texto: str) -> bytes:
 
 def chat_battle(nombre: str, texto: str, label_id: int = 2214) -> bytes:
     """S2C 0x0139 para el canal Battle / Jabaly (sub_5F3CE0, string 2214)."""
-    autor = str(nombre or '').encode('latin-1', 'replace')[:16].ljust(17, b'\x00')
-    mensaje = str(texto or '').encode('latin-1', 'replace')[:1000] + b'\x00'
+    import localizacion
+    autor = localizacion.codificar(nombre or '', limite=16, legacy='latin-1').ljust(17, b'\x00')
+    mensaje = localizacion.codificar(texto or '', limite=1000, legacy='latin-1') + b'\x00'
     return struct.pack('<H17sI', 0x0139, autor, int(label_id)) + mensaje
 
 
 def chat_whisper(emisor: str, receptor: str, texto: str, err_code: int = 0) -> bytes:
     """S2C 0x0127 para susurros privados (sub_5F36F0)."""
-    src = str(emisor or '').encode('latin-1', 'replace')[:16].ljust(17, b'\x00')
-    dst = str(receptor or '').encode('latin-1', 'replace')[:16].ljust(17, b'\x00')
-    mensaje = str(texto or '').encode('latin-1', 'replace')[:1000] + b'\x00'
+    import localizacion
+    src = localizacion.codificar(emisor or '', limite=16, legacy='latin-1').ljust(17, b'\x00')
+    dst = localizacion.codificar(receptor or '', limite=16, legacy='latin-1').ljust(17, b'\x00')
+    mensaje = localizacion.codificar(texto or '', limite=1000, legacy='latin-1') + b'\x00'
     return struct.pack('<HIH17s17sH', 0x0127, 0, int(err_code), src, dst, 0) + mensaje
 
 

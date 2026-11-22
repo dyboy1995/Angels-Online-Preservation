@@ -12,8 +12,17 @@ LIMIT=100
 
 
 def _key(s):return s.usuario.casefold(),int(s.personaje.char_id)
-def _str(s):return str(s or '').encode('ascii','replace')[:16].ljust(17,b'\0')
-def _read(raw):return raw.split(b'\0',1)[0].decode('ascii','strict').strip()
+import localizacion
+
+
+def _str(s):
+    return localizacion.codificar(
+        str(s or ''), limite=16, legacy='ascii').ljust(17, b'\0')
+
+
+def _read(raw):
+    return localizacion.decodificar(
+        raw.split(b'\0', 1)[0], legacy='ascii').strip()
 def _online(s):
     return (getattr(s,'personaje',None) is not None
             and not getattr(s,'desconectado',False) and getattr(s,'conectado',True)

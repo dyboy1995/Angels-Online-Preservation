@@ -5,6 +5,7 @@ import struct
 import time
 import cuentas
 import gremios
+import localizacion
 
 STAGE = 501
 NIVEL_MINIMO = 6
@@ -120,7 +121,7 @@ def paquete_cultivo(entity_id, crop_id, nombre, tile, sprite, maduro=False):
     # salia en la esquina (visto el 20/10/2026). La parcela mide 3 casillas.
     dy = 0 if int(sprite or 0) in (SPRITE_TIERRA, SPRITE_TIERRA_MOJADA) else DESPLAZAMIENTO_CULTIVO_Y
     struct.pack_into('<IIII', b, 0, int(entity_id), 0, int(px[0]), int(px[1]) + dy)
-    n = str(nombre).encode('latin-1', 'replace')[:16]
+    n = localizacion.codificar(str(nombre), limite=16, legacy='latin-1')
     b[16:16 + len(n)] = n
     struct.pack_into('<I', b, 34, int(sprite or 66908))
     b[43] = 1 if maduro else 0

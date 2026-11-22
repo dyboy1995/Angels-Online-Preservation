@@ -956,7 +956,7 @@ implementar y probar sus usos en Python; despues se sincronizan a Rust.
 
 ## Item Mall de Taiwan invisible y pestana del mapa (26/10/2026)
 
-- **Item Mall.** El 0x005F del cliente (REA `FUN_00620e80`, registrado en el
+- **Item Mall.** El 0x005F del cliente (REA `FUN_0061f700`, registrado en el
   slot +0xda0 de la tabla de handlers) guarda cada producto en una tabla
   indexada por id y descarta `id >= 0x9C41` (40001); ademas solo avanza el
   puntero en los aceptados, asi que tras el primer rechazo se pierde el resto.
