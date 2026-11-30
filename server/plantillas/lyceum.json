@@ -1,5 +1,5 @@
 {
- "_nota": "NPC, monstruos y recursos del Angel Lyceum (stage 41), de dos capturas fusionadas por entity_id. La separacion entre NPC y monstruo se hace contra la tabla monster de content.db, NO por el campo klass: hay NPC con klass distinto de 200, como Bao Clerk. Se quitan los monstruos a nueve tiles o menos de un NPC, porque las zonas de NPC no tienen enemigos. Los 0x0001 de las capturas son otros jugadores reales y no se guardan. | Seis NPC fijos anadidos el 06/10/2026 desde los sp_*.xml (tools/npcs_de_sp_xml.py): Hestia, Voucher Angel, Scrollmaker, Astrologer y Gear Clerk con su casilla y su msgid. Fortunia no la coloca ningun sp_*.xml y su casilla (174,82) la dio el usuario.",
+ "_nota": "NPC, monstruos y recursos del Angel Lyceum (stage 41), de dos capturas fusionadas por entity_id. La separacion entre NPC y monstruo se hace contra la tabla monster de content.db, NO por el campo klass: hay NPC con klass distinto de 200, como Bao Clerk. Se quitan los monstruos a nueve tiles o menos de un NPC, porque las zonas de NPC no tienen enemigos. Los 0x0001 de las capturas son otros jugadores reales y no se guardan. | Cinco NPC fijos anadidos el 06/10/2026 desde los sp_*.xml (tools/npcs_de_sp_xml.py): Voucher Angel, Scrollmaker, Astrologer y Gear Clerk con su casilla y su msgid. Fortunia no la coloca ningun sp_*.xml y su casilla (174,82) la dio el usuario.",
  "stage": 41,
  "spawns": [
   {
@@ -571,10 +571,10 @@
    "klass": 200,
    "monstruo": false,
    "tile": [
-    94,
-    107
+    121,
+    39
    ],
-   "hex": "34000000010000005e0000006b0000004865616c696e67204c656374757265720005709c00000000c8000000007f0700800c00000000000000000000000000"
+   "hex": "340000000100000079000000270000004865616c696e67204c656374757265720005709c00000000c8000000007f0700800c00000000000000000000000000"
   },
   {
    "entity_id": 53,
@@ -1621,22 +1621,6 @@
    "msgid": 0,
    "hex": "9101000001000000af00000052000000466f7274756e696100000000000000000005429c00000000c8000000006e2200000000000000000000000000000000",
    "sprite": 40002
-  },
-  {
-   "entity_id": 402,
-   "nombre": "Hestia",
-   "npc_type": 11119,
-   "klass": 200,
-   "monstruo": false,
-   "tile": [
-    153,
-    88
-   ],
-   "msgid": 514888,
-   "hex": "92010000010000009900000058000000486573746961000000000000000000000005fc9e00000000c8000000006f2b00800c00000000000000000000000000",
-   "sprite": 40700,
-   "direccion": 7,
-   "rotar_al_aparecer": true
   },
   {
    "entity_id": 403,

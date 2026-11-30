@@ -1,5 +1,6 @@
 """Native city scrolls, recorded marks and party books; atomic item/travel state."""
 import functools
+import os
 import time
 
 
@@ -69,10 +70,17 @@ def usar(s,slot,target=None):
         consume={} if row.get('\u4f7f\u7528\u4e0d\u6263')=='\u662f' else {slot:1}
         destination=None;traveler=s;record=None
         if city:
-            stage=int(magic['\u52d5\u614b\u53c3\u65781']);tag=int(magic.get('\u52d5\u614b\u53c3\u65782') or 61)
-            tiles=eventos.casillas_de_tag(stage,tag)
-            if not tiles:raise Rechazo('The original revival destination is unavailable.')
-            destination=_point(stage,*tiles[0])
+            stage=int(magic.get('\u52d5\u614b\u53c3\u65781') or 0)
+            if stage:
+                tag=int(magic.get('\u52d5\u614b\u53c3\u65782') or 61)
+                tiles=eventos.casillas_de_tag(stage,tag)
+                if not tiles:raise Rechazo('The original revival destination is unavailable.')
+                destination=_point(stage,*tiles[0])
+            else:
+                stage=int(getattr(s.personaje,'checkpoint_stage',0) or 0)
+                if not stage:raise Rechazo('The original revival destination is unavailable.')
+                destination=_point(stage,getattr(s.personaje,'checkpoint_x',0),
+                                   getattr(s.personaje,'checkpoint_y',0))
         elif formula in (2,7):
             import equipos,presencia
             peers=[p for p in equipos.grupo_de(s) if p is not s and getattr(p,'personaje',None) and not getattr(p,'cerrada',False)]
@@ -103,7 +111,28 @@ def usar(s,slot,target=None):
             if destination:_persist_position(con,traveler,destination,data if traveler is s else None)
         recent_mall.cambiar(s,consume,[],transaccion=transaction)
         if record:
-            if not maple:s.personaje.travel_mark=record
+            if not maple:
+                s.personaje.travel_mark=record
+                from seguridad_comercio import CN_PROFILE
+                if os.environ.get('AO_CLIENT_PROTOCOL','igg')==CN_PROFILE:
+                    import clases,login
+                    # 0x0002 is the only client-side source for the Mark Stone
+                    # tooltip, but its handler rebuilds the character UI and
+                    # clears the equipment, backpack, spell bar and spell
+                    # list. Restore all of them right after the ficha.
+                    p=s.personaje
+                    follow=[login.inventario_actual(p), login._barra(p, b'')]
+                    if getattr(p,'habilidades',None):
+                        follow.append(clases.arbol(
+                            p.habilidades,
+                            banco=getattr(p,'banco_habilidades',None)))
+                        _ids=[h[0] for h in p.habilidades]
+                        _todos=[n for n,_ in clases.hechizos_iniciales(_ids)]
+                        if getattr(p,'hechizos_aprendidos',None):
+                            _todos=sorted(set(_todos)|set(p.hechizos_aprendidos))
+                        if _todos:
+                            follow.extend(clases.otorgar_hechizos(p.entity_id,_todos))
+                    s.enviar(login.ficha_actual(p), *follow)
             _notice(s,'Location recorded: map %d (%d, %d).'%(record['stage'],record['x'],record['y']))
         if destination:_move(traveler,destination)
         s._travel_item=None

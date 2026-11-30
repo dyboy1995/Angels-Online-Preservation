@@ -1212,6 +1212,45 @@ def _guardar_bolsa(ses, cid):
                                    _cantidades(ses))
 
 
+VENTANA_USO_ITEM_DUPLICADO = 0.15
+
+
+def _huella_uso_item(ses, ranura):
+    """Inventory state used to distinguish a completed use from a rejection."""
+    try:
+        inventario = ses.inventario
+        cantidad = ses.cantidades.get(ranura, 1)
+        return (inventario.get(ranura), int(cantidad), len(inventario))
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _admitir_uso_item(ses, ranura, item_id, objetivo=None, ahora=None):
+    """Reject the same item use repeated inside a few client ticks.
+
+    The CN guardian can flush dozens of queued 0x002E requests at once when
+    the client catches up after a stall. A real potion use is spaced by the
+    client's 500 ms cast/after-use delay, so 150 ms only drops accidental
+    duplicates. Different slots, items or targets are always allowed, and a
+    rejected use that left the slot unchanged can be retried immediately.
+    """
+    ahora = time.monotonic() if ahora is None else float(ahora)
+    clave = (int(ranura), int(item_id), int(objetivo or 0))
+    huella = _huella_uso_item(ses, ranura)
+    previo = getattr(ses, '_ultimo_uso_item', None)
+    if previo is not None:
+        try:
+            delta = ahora - float(previo[3])
+            if tuple(previo[:3]) == clave and 0 <= delta < VENTANA_USO_ITEM_DUPLICADO:
+                huella_previa = previo[4] if len(previo) > 4 else None
+                if huella is None or huella_previa is None or huella != huella_previa:
+                    return False
+        except (TypeError, ValueError, IndexError):
+            pass
+    ses._ultimo_uso_item = clave + (ahora, huella)
+    return True
+
+
 def _nombre_item(item_id: int) -> str:
     """Nombre del item para el cartel de 'obtuviste X'."""
     try:
@@ -7727,7 +7766,10 @@ def _dar_exp_habilidad(ses, skill_id, puntos):
                 nivel += 1
             pts = min(pts, max(1, clases.exp_requerida_skill(nivel, sid)))
             dada = True
-            ses.enviar(clases.aviso_doble(clases.MSG_SKILL_EXP, clases.nombre(sid), str(int(puntos))))
+            ses.enviar(
+                clases.aviso_doble(clases.MSG_SKILL_EXP, clases.nombre(sid), str(int(puntos))),
+                struct.pack('<HIBBII', 0x001D, int(p.entity_id), 1, 0, int(sid), int(pts) & 0xFFFFFFFF),
+            )
         nuevas.append((sid, nivel, pts))
     if dada:
         p.habilidades = nuevas
@@ -8945,6 +8987,17 @@ def _recorrer_dialogo_mapa(ses, addr, stage, nodo):
             nombres_por_mensaje[int(n['m'])] = [
                 s for num, parms in n.get('a', ()) if num == 2 and parms
                 for s in (str(parms[0]), p.nombre)]
+        accion_selector, _pares_selector = _dm._pares_de_seleccion_de_mision(n)
+        if accion_selector:
+            _quest_selector, _destino_selector = _dm.resolver_selector_de_mision(
+                arbol, k, ctx)
+            if _destino_selector and str(_destino_selector) != k:
+                log.info(
+                    '[%s] selector de mision %s/%s: accion %s, mision %s, '
+                    'nodo %s', addr, stage, k, accion_selector,
+                    _quest_selector, _destino_selector)
+                k = str(_destino_selector)
+                continue
         if int(stage) == 41 and any(num in (29, 61) for num, _ in n.get('a', ())):
             # Census: revisar el lote ANTES de TAKE_MONEY/CREATE_ITEM.
             # SET_ALIGNMENT/GUILD_CHANGE_ALIGN todavia no tienen aplicador
@@ -9592,6 +9645,7 @@ def _cerrar_viaje(ses, addr, stage, tile, nombre_dest):
     cambio de mapa. Todo eso va junto y en este orden.
     """
     import clases as _cl, time as _tm
+    import misiones as _mis
     p = ses.personaje
     if not p:
         return
@@ -9599,18 +9653,22 @@ def _cerrar_viaje(ses, addr, stage, tile, nombre_dest):
 
     # Las misiones: primero la de registro de la ciudad y despues la 103
     # marcada como completada.
+    cambio_quests = False
     fac = getattr(ses, 'misiones_al_llegar', None)
     if fac:
         ses.misiones_al_llegar = None
         qreg = _cl.QUEST_POR_FACCION.get(fac)
         if qreg:
             if qreg not in [x[0] for x in (p.quests or [])]:
-                p.quests = list(p.quests or []) + [(qreg, 0)]
+                p.quests = list(p.quests or []) + [(qreg, 1)]
+                cambio_quests = True
             paquetes += [_cl.mision(p.char_id, qreg, 0),
                          _cl.aviso(_cl.nombre_de_quest(qreg), tipo=0,
                                    msg_id=_cl.MSG_QUEST)]
         paquetes.append(_cl.mision(p.char_id, _cl.QUEST_ELEGIR_PAIS, 1,
                                    int(_tm.time())))
+        if _mis.completar_eleccion_de_pais(p):
+            cambio_quests = True
 
     # La faccion se aplica al llegar, que es cuando el cliente la cambia.
     nueva = getattr(ses, 'faccion_al_llegar', None)
@@ -9620,6 +9678,9 @@ def _cerrar_viaje(ses, addr, stage, tile, nombre_dest):
         if getattr(ses, 'usuario', None):
             cuentas.guardar_faccion(ses.usuario, p.char_id, nueva)
         log.info(f"[{addr}] faccion al llegar: {nueva}")
+
+    if cambio_quests and getattr(ses, 'usuario', None):
+        cuentas.guardar_quests(ses.usuario, p.char_id, p.quests)
 
     if paquetes:
         ses.enviar(*paquetes)
@@ -10427,7 +10488,14 @@ class Servidor:
                     try:
                         import combate as _cb_at
                         _cb_at.ATACANTE[0] = ses
+                        _t_uso = time.perf_counter() if opcode == 0x002E else None
                         self.manejar(ses, opcode, m, d, addr, cuerpo)
+                        if _t_uso is not None:
+                            _ms_uso = (time.perf_counter() - _t_uso) * 1000.0
+                            if _ms_uso >= 200.0:
+                                log.warning(
+                                    "[%s] 0x002E tardo %.0f ms (%s)",
+                                    addr, _ms_uso, cuerpo[:16].hex(' '))
                     except Exception:
                         log.exception(f"[{addr}] error procesando opcode 0x{opcode:04X}")
                 salida = ses.drenar()
@@ -11406,14 +11474,19 @@ class Servidor:
             except Exception:
                 log.exception('logros antes de entrar')
             try:
+                import clases as _cl_alu
                 import misiones as _mis_alu
+                _eleccion_reparada = _mis_alu.reparar_eleccion_de_pais(p)
+                if _eleccion_reparada:
+                    log.info(f"[{addr}] eleccion de pais ya hecha: "
+                             f"mision {_cl_alu.QUEST_ELEGIR_PAIS} cerrada")
                 _alu = _mis_alu.cerrar_misiones_de_alumno(p)
                 if _alu:
                     log.info(f"[{addr}] graduado con misiones de alumno activas {_alu}: cerradas")
-                    if getattr(ses, 'usuario', None):
-                        cuentas.guardar_quests(ses.usuario, p.char_id, p.quests)
+                if (_eleccion_reparada or _alu) and getattr(ses, 'usuario', None):
+                    cuentas.guardar_quests(ses.usuario, p.char_id, p.quests)
             except Exception:
-                log.exception('misiones de alumno al entrar')
+                log.exception('misiones al entrar')
             try:
                 _bonos_estado(ses)
             except Exception:
@@ -11674,6 +11747,18 @@ class Servidor:
                                                 inv['objetivo'] = cand_m
                                                 targ = cand_m
                                                 break
+                                elif not targ and inv.get('es_mercenario'):
+                                    # Mercenarios: agresivos contra enemigos cercanos, igual que una mascota en modo Active (<= 10 casillas del dueño)
+                                    cands = []
+                                    for cand_m in list(getattr(ses, 'monstruos', {}).values()):
+                                        if cand_m and getattr(cand_m, 'vivo', False) and cand_m.hp > 0 and not getattr(cand_m, 'encantado', False) and __import__('holy_battlefield').puede_atacar(ses,cand_m):
+                                            d_pm = max(abs(cand_m.tile_x - p.tile_x), abs(cand_m.tile_y - p.tile_y))
+                                            if d_pm <= 10 and max(abs(inv['tile_x'] - cand_m.tile_x), abs(inv['tile_y'] - cand_m.tile_y)) <= 15:
+                                                cands.append((d_pm, cand_m))
+                                    if cands:
+                                        cands.sort(key=lambda x: x[0])
+                                        inv['objetivo'] = cands[0][1]
+                                        targ = cands[0][1]
 
                                 if targ:
                                     dist_tx = abs(inv['tile_x'] - targ.tile_x)
@@ -17795,15 +17880,16 @@ class Servidor:
             bolsa = getattr(ses, 'inventario', None)
             if bolsa is None:
                 return
-            if len(cuerpo) == 8:
+            if len(cuerpo) in (8, 16):
                 ranura, target_raw = struct.unpack_from('<II', cuerpo, 0)
                 objetivo = target_raw if target_raw != 0 else None
-            elif len(cuerpo) == 5:
+            elif len(cuerpo) in (5, 13):
                 if cuerpo[4] == 0 and cuerpo[0] not in bolsa and struct.unpack_from('<I', cuerpo, 0)[0] in bolsa:
                     ranura = struct.unpack_from('<I', cuerpo, 0)[0]
                 else:
                     ranura = cuerpo[0]
-                    objetivo = struct.unpack_from('<I', cuerpo, 1)[0]
+                    target_raw = struct.unpack_from('<I', cuerpo, 1)[0]
+                    objetivo = target_raw if target_raw != 0 else None
             else:
                 ranura = struct.unpack_from('<I', cuerpo, 0)[0]
             if ranura not in bolsa:
@@ -17812,6 +17898,8 @@ class Servidor:
                     ranura = _r_alt
                 else:
                     return
+            if not _admitir_uso_item(ses, ranura, int(bolsa[ranura]), objetivo):
+                return
 
             # Genuine Card Book cards are their own system. Register them
             # before the generic item probes below: those probes lazily load
@@ -20622,6 +20710,7 @@ class Servidor:
                     if getattr(ses, 'usuario', None):
                         cuentas.guardar_checkpoint(ses.usuario, _pj.char_id,
                                                    _pj.stage, _pj.tile_x, _pj.tile_y)
+                    __import__('seguridad_comercio').actualizar_checkpoint(ses)
                     log.info(f"[{addr}] {_pj.nombre} fijo el punto de revivir "
                              f"con Cupid: mapa {_pj.stage} casilla "
                              f"({_pj.tile_x},{_pj.tile_y})")
@@ -21839,9 +21928,10 @@ class Servidor:
                 pass
         log.info("senuelos abiertos en los puertos vecinos")
         log.info("las sesiones se graban en logs/sesiones/ para poder analizarlas")
-        # Sincronizar el cliente local (C:\AO\Angels Online):
-        #   1. Crea backups .bak de update26.pak, START.EXE y reg.ini si no existen
-        #   2. Aplica MODO_ESTACION ('normal' por defecto, quitando Navidad) en update26.pak y map/map041.mpc
+        # Sincronizar el cliente local:
+        #   1. Crea backups .bak de los paks tocados, START.EXE y reg.ini si no existen
+        #   2. Aplica MODO_ESTACION en el stage.xml del pak vigente (escena 41 y
+        #      ciudades: 裝飾地圖檔 + 天氣), no en map041.mpc
         #   3. Registra e inyecta el consumible custom 89992 (晋升勋章, sprite 8921) en item9.xml
         #   4. Levanta los servidores locales FTP (2121) y HTTP auxiliar para el launcher START.EXE
         try:
@@ -21929,6 +22019,8 @@ def _precargar():
     """
     import time as _t
     pasos = (
+        ('indices de content.db',
+         lambda: __import__('inventario').asegurar_indices_content()),
         ('misiones', lambda: __import__('misiones')._cargar_db()),
         ('npcs de los mapas', lambda: __import__('dialogos')._cargar_npcs()),
         ('msg.xml', lambda: __import__('dialogos')._cargar_msg_dict()),
@@ -21954,6 +22046,35 @@ def _precargar():
         # Room, 10/11/2026) y la primera muerte (botin de jefes o de tropa).
         ('stage de cada NPC', lambda: __import__('misiones').stage_de_entidad(0)),
         ('monstruos de tropa', lambda: __import__('combate').es_de_tropa(0)),
+        # 0x002E probes every optional item subsystem before reaching a
+        # potion. Measured 2026-11-30: the first potion blocked 5 s in live
+        # play and 9.4 s cold offline. Warm the same caches at startup.
+        ('nombres ASCII de items',
+         lambda: [__import__('house_services').xml_ascii_names(
+             'item%s.xml' % (n if n > 1 else '')) for n in range(1, 10)]),
+        ('huevos de captura',
+         lambda: __import__('house_services').capture_eggs()),
+        ('planos de produccion',
+         lambda: __import__('production_sites').plans()),
+        ('viaje: item y magic.xml',
+         lambda: (__import__('travel_items').item(31700),
+                  __import__('house_services').xml_rows(
+                      'magic.xml', include_big5=True))),
+        ('nombre canonico de item',
+         lambda: __import__('misiones').nombre_item_en(31700)),
+        ('bolsas base', lambda: __import__('bolsas')._cargar()),
+        ('drops extra de bolsas',
+         lambda: (__import__('bolsas')._cargar_drops_extra(),
+                  __import__('bolsas')._cargar_extra())),
+        ('descripciones de regalos',
+         lambda: __import__('bolsas')._cargar_descripciones()),
+        ('buffs de objetos',
+         lambda: __import__('bolsas').buff_de(31700, _t.time())),
+        ('cartas de item',
+         lambda: __import__('cartas').carta_de_item(31700)),
+        ('consumibles y cajas',
+         lambda: (__import__('inventario').efecto_consumible(31700),
+                  __import__('inventario').recompensas_caja(31700))),
     )
     t0 = _t.time()
     for nombre, f in pasos:

@@ -5,7 +5,7 @@ custom de Rango (ID 89992, basado en sprite 8921 de 5873) y servidor local
 de actualizacion para START.EXE (FTP + HTTP).
 
 REGLA DE SEGURIDAD:
-Antes de modificar cualquier archivo del cliente (update26.pak, START.EXE, reg.ini),
+Antes de modificar cualquier archivo del cliente (paks, mapas sueltos, START.EXE, reg.ini),
 se crea siempre una copia de respaldo (.bak) intacta si no existe todavia.
 """
 import asyncio
@@ -18,6 +18,7 @@ import sqlite3
 import struct
 import re
 import subprocess
+import sys
 import time
 import zlib
 
@@ -943,12 +944,46 @@ VERSION_CLIENTE = '8.7.6.1'
 # de IGG, los que el atajo de "ya tienes la ultima version" sustituye.
 START_EXE_UPDATER_ORIGINAL = bytes.fromhex('6a118bcee8d2a2ffff8bcde82b66ffff84c07531')
 
+# Tamano del START.EXE de IGG con el que se calcularon todos los offsets de
+# parchear_launcher. El START.EXE del cliente CN 8.6.5.7 mide 1.401.856 B y
+# es otro binario: escribir en esos offsets pisa codigo (0x5638, 0x63F5) y
+# recursos, y el launcher deja de arrancar. Por eso se comprueba antes.
+START_EXE_IGG_TAM = 1482240
+
+
+def _start_exe_parcheable(raw: bytes) -> bool:
+    """True solo para el START.EXE de IGG (y sus variantes ya parcheadas).
+
+    La URL del navegador embebido (0x0688C8) es `http://...` en ese binario;
+    en el del cliente CN esa zona son bytes binarios. El tamano descarta
+    cualquier otro ejecutable grande que se llame START.EXE.
+    """
+    if len(raw) != START_EXE_IGG_TAM:
+        return False
+    return raw[0x0688C8:0x0688C8 + 7] == b'http://'
+
 
 def parchear_launcher():
     """Parchea C:\\AO\\Angels Online\\START.EXE y reg.ini (creando .bak antes)
     para que el launcher apunte a 127.0.0.1 y muestre el panel local."""
     ruta_cli = ruta_cliente()
     if not ruta_cli.exists():
+        return
+
+    # Si no es el START.EXE de IGG (por ejemplo el del cliente CN), no se
+    # toca ni el ejecutable ni reg.ini: el cliente CN se lanza con
+    # 启动客户端.bat/angel.dat y su reg.ini lo gestiona su propio launcher.
+    start_exe = ruta_cli / 'START.EXE'
+    if not start_exe.exists():
+        return
+    try:
+        original = start_exe.read_bytes()
+    except OSError as e:
+        log.warning(f'No se pudo leer {start_exe}: {e}')
+        return
+    if not _start_exe_parcheable(original):
+        log.info(f'{start_exe.name} de {ruta_cli} no es el de IGG '
+                 f'({len(original)} B); se deja sin parchear')
         return
 
     puerto_ftp = puerto_launcher('PUERTO_UPDATE_FTP', 2121)
@@ -982,79 +1017,76 @@ def parchear_launcher():
             reg_ini.write_text(txt_reg, encoding='utf-8')
             log.info(f"Actualizado {reg_ini} -> 127.0.0.1:{puerto_ftp}")
 
-    # 2. START.EXE
-    start_exe = ruta_cli / 'START.EXE'
-    if start_exe.exists():
-        _asegurar_bak(start_exe)
-        raw = bytearray(start_exe.read_bytes())
-        cambiado = False
+    # 2. START.EXE (ya se comprobo arriba que es el de IGG)
+    _asegurar_bak(start_exe)
+    raw = bytearray(original)
+    cambiado = False
 
-        # Puerto por defecto en .data (0x07E004)
-        if len(raw) >= 0x07E030:
-            p_act = struct.unpack_from('<I', raw, 0x07E004)[0]
-            if p_act != puerto_ftp:
-                struct.pack_into('<I', raw, 0x07E004, puerto_ftp)
+    # Puerto por defecto en .data (0x07E004)
+    if len(raw) >= 0x07E030:
+        p_act = struct.unpack_from('<I', raw, 0x07E004)[0]
+        if p_act != puerto_ftp:
+            struct.pack_into('<I', raw, 0x07E004, puerto_ftp)
+            cambiado = True
+
+        # IP por defecto en .data (0x07E008, 20 bytes)
+        ip_bytes = b'127.0.0.1\x00'.ljust(20, b'\x00')
+        if raw[0x07E008:0x07E008 + 20] != ip_bytes:
+            raw[0x07E008:0x07E008 + 20] = ip_bytes
+            cambiado = True
+
+        # IP fallback en .rdata (0x0686E4, 20 bytes)
+        if raw[0x0686E4:0x0686E4 + 20] != ip_bytes:
+            raw[0x0686E4:0x0686E4 + 20] = ip_bytes
+            cambiado = True
+
+        # URL del navegador embebido en .rdata (0x0688C8, 28 bytes: "http://ao.igg.com/patch.php\x00")
+        url_local = f"http://127.0.0.1:{puerto_http}/p.htm".encode('ascii')
+        if len(url_local) < 28:
+            url_padded = url_local + b'\x00' * (28 - len(url_local))
+            if raw[0x0688C8:0x0688C8 + 28] != url_padded:
+                raw[0x0688C8:0x0688C8 + 28] = url_padded
                 cambiado = True
 
-            # IP por defecto en .data (0x07E008, 20 bytes)
-            ip_bytes = b'127.0.0.1\x00'.ljust(20, b'\x00')
-            if raw[0x07E008:0x07E008 + 20] != ip_bytes:
-                raw[0x07E008:0x07E008 + 20] = ip_bytes
+        # Timer 1 (0x005638) y Timer 2 (0x0063F5) a 50ms para respuesta instantanea
+        if raw[0x005638:0x00563C] != b'\x32\x00\x00\x00':
+            raw[0x005638:0x00563C] = b'\x32\x00\x00\x00'
+            cambiado = True
+        if raw[0x0063F5:0x0063F9] != b'\x32\x00\x00\x00':
+            raw[0x0063F5:0x0063F9] = b'\x32\x00\x00\x00'
+            cambiado = True
+
+        # En CUpdater::ThreadProc (VA 0x0040EFD5 / raw 0x00E3D5):
+        # Marcar estado 4 ("You have the latest version.") y completado ([esi+4]=1, [esi+5]=0)
+        # al instante sin bloquearse esperando en WinInet FTP
+        parche_ready = bytes.fromhex('6a048bcee8d2a2ffffc6460401c6460500eb2390')
+        if actualizar_por_launcher():
+            # Con el parche por el launcher el updater tiene que correr de
+            # verdad: se devuelven los 20 bytes originales del START.EXE de
+            # IGG (1.482.240 B). Fijos y no leidos del .bak: quien tuviera
+            # ya el atajo puesto lo tendria tambien en su .bak.
+            if raw[0x00E3D5:0x00E3D5 + 20] == parche_ready:
+                raw[0x00E3D5:0x00E3D5 + 20] = START_EXE_UPDATER_ORIGINAL
+                cambiado = True
+        elif raw[0x00E3D5:0x00E3D5 + 20] != parche_ready:
+            raw[0x00E3D5:0x00E3D5 + 20] = parche_ready
+            cambiado = True
+
+        # Recurso de cadena 24 ("angel.dat" en UTF-16LE en 0x168258).
+        # En el cliente oficial, START.EXE lanza "./angel.dat" (el ejecutable PE nativo).
+        # Aseguramos "angel.dat" para no depender de ningun Angel.exe externo en la carpeta.
+        str_angel_dat = 'angel.dat'.encode('utf-16le')
+        if len(raw) >= 0x168258 + len(str_angel_dat):
+            if raw[0x168258:0x168258 + len(str_angel_dat)] != str_angel_dat:
+                raw[0x168258:0x168258 + len(str_angel_dat)] = str_angel_dat
                 cambiado = True
 
-            # IP fallback en .rdata (0x0686E4, 20 bytes)
-            if raw[0x0686E4:0x0686E4 + 20] != ip_bytes:
-                raw[0x0686E4:0x0686E4 + 20] = ip_bytes
-                cambiado = True
-
-            # URL del navegador embebido en .rdata (0x0688C8, 28 bytes: "http://ao.igg.com/patch.php\x00")
-            url_local = f"http://127.0.0.1:{puerto_http}/p.htm".encode('ascii')
-            if len(url_local) < 28:
-                url_padded = url_local + b'\x00' * (28 - len(url_local))
-                if raw[0x0688C8:0x0688C8 + 28] != url_padded:
-                    raw[0x0688C8:0x0688C8 + 28] = url_padded
-                    cambiado = True
-
-            # Timer 1 (0x005638) y Timer 2 (0x0063F5) a 50ms para respuesta instantanea
-            if raw[0x005638:0x00563C] != b'\x32\x00\x00\x00':
-                raw[0x005638:0x00563C] = b'\x32\x00\x00\x00'
-                cambiado = True
-            if raw[0x0063F5:0x0063F9] != b'\x32\x00\x00\x00':
-                raw[0x0063F5:0x0063F9] = b'\x32\x00\x00\x00'
-                cambiado = True
-
-            # En CUpdater::ThreadProc (VA 0x0040EFD5 / raw 0x00E3D5):
-            # Marcar estado 4 ("You have the latest version.") y completado ([esi+4]=1, [esi+5]=0)
-            # al instante sin bloquearse esperando en WinInet FTP
-            parche_ready = bytes.fromhex('6a048bcee8d2a2ffffc6460401c6460500eb2390')
-            if actualizar_por_launcher():
-                # Con el parche por el launcher el updater tiene que correr de
-                # verdad: se devuelven los 20 bytes originales del START.EXE de
-                # IGG (1.482.240 B). Fijos y no leidos del .bak: quien tuviera
-                # ya el atajo puesto lo tendria tambien en su .bak. Solo si en
-                # ese sitio esta el atajo (otro START.EXE no se toca).
-                if raw[0x00E3D5:0x00E3D5 + 20] == parche_ready:
-                    raw[0x00E3D5:0x00E3D5 + 20] = START_EXE_UPDATER_ORIGINAL
-                    cambiado = True
-            elif raw[0x00E3D5:0x00E3D5 + 20] != parche_ready:
-                raw[0x00E3D5:0x00E3D5 + 20] = parche_ready
-                cambiado = True
-
-            # Recurso de cadena 24 ("angel.dat" en UTF-16LE en 0x168258).
-            # En el cliente oficial, START.EXE lanza "./angel.dat" (el ejecutable PE nativo).
-            # Aseguramos "angel.dat" para no depender de ningun Angel.exe externo en la carpeta.
-            str_angel_dat = 'angel.dat'.encode('utf-16le')
-            if len(raw) >= 0x168258 + len(str_angel_dat):
-                if raw[0x168258:0x168258 + len(str_angel_dat)] != str_angel_dat:
-                    raw[0x168258:0x168258 + len(str_angel_dat)] = str_angel_dat
-                    cambiado = True
-
-        if cambiado:
-            try:
-                start_exe.write_bytes(bytes(raw))
-                log.info(f"Parcheado {start_exe} -> listo al instante, HTTP 127.0.0.1:{puerto_http} -> angel.dat")
-            except Exception as e:
-                log.warning(f"No se pudo parchear {start_exe} (quiza esta en ejecucion): {e}")
+    if cambiado:
+        try:
+            start_exe.write_bytes(bytes(raw))
+            log.info(f"Parcheado {start_exe} -> listo al instante, HTTP 127.0.0.1:{puerto_http} -> angel.dat")
+        except Exception as e:
+            log.warning(f"No se pudo parchear {start_exe} (quiza esta en ejecucion): {e}")
 
 
 async def _manejar_actualizacion(reader: asyncio.StreamReader,
@@ -1607,6 +1639,32 @@ def restaurar_filtro_nombres() -> bool:
     return True
 
 
+AYUDANTE_RENDER = RAIZ_PROYECTO / 'tools' / 'cliente_fondo.py'
+
+
+def _iniciar_ayudante_render() -> None:
+    """Arranca el ayudante que mantiene el dibujo al perder el foco.
+
+    El ayudante se autoexcluye si ya hay otra instancia. No se espera: si
+    tarda en arrancar, la ventana del cliente se encuentra igualmente.
+    """
+    if not AYUDANTE_RENDER.exists():
+        return
+    try:
+        pythonw = pathlib.Path(sys.executable).with_name('pythonw.exe')
+        if not pythonw.exists():
+            pythonw = pathlib.Path(sys.executable)
+        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0
+        subprocess.Popen(
+            [str(pythonw), str(AYUDANTE_RENDER)],
+            cwd=str(RAIZ_PROYECTO),
+            close_fds=True,
+            creationflags=flags,
+        )
+    except Exception as e:
+        log.warning('no se pudo iniciar el ayudante de render: %s' % e)
+
+
 def abrir_clientes(cuantos: int = 1) -> int:
     """Lanza N copias del cliente (angel.dat o Angel.exe) y devuelve cuantas arrancaron.
 
@@ -1615,6 +1673,7 @@ def abrir_clientes(cuantos: int = 1) -> int:
     respiro entre una y otra: arrancandolas de golpe se pisan leyendo los
     .pak y alguna se queda a medias.
     """
+    _iniciar_ayudante_render()
     ruta_cli = ruta_cliente()
     exe = ruta_cli / 'angel.dat'
     if not exe.exists():

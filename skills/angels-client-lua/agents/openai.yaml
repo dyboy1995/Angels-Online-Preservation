@@ -1,0 +1,4 @@
+interface:
+  display_name: "天使之恋客户端 Lua 插件"
+  short_description: "为天使之恋客户端开发 Lua 插件，保留接口调查、编译、测试与恢复方法"
+  default_prompt: "使用 $angels-client-lua 检查这个功能能否通过客户端 Lua 实现，并按已验证的方法开发、测试和打包。"

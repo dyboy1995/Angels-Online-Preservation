@@ -3477,6 +3477,22 @@ def ordenar_opciones_mision(opciones: list) -> list:
     return positivas + negativas
 
 
+# Estas misiones de guardia de ciudad comparten otro orden de mensajes:
+# base+5 es la propuesta, base+6/7 son aceptar/rechazar, base+8 la
+# despedida, base+9 el recordatorio y base+10/11 las dos lineas de
+# entrega. El patron "largo" generico tomaba esas lineas como historia
+# y opciones, por lo que el cliente mostraba la entrega como un menu.
+_MISIONES_CIUDAD_CON_ENTREGA_EXTENDIDA = frozenset((
+    *range(240, 252),
+    *range(253, 256),
+    *range(343, 358),
+    *range(443, 455),
+    *range(456, 459),
+    *range(542, 557),
+))
+_MISIONES_CIUDAD_CON_AVISO_NIVEL = frozenset((343, 443, 542))
+
+
 def _info_flujo_mision_bruto(qid: int) -> dict:
     """Extrae el flujo completo de diálogos para una misión desde msg.xml:
     - intro: diálogos de saludo / normas previas a la pregunta
@@ -3541,6 +3557,39 @@ def _info_flujo_mision_bruto(qid: int) -> dict:
             'exito': 20109,
             'progreso': 20110,
             'completada': [20111, 20112],
+        }
+
+    if qid == 202:  # Magic trick (Spike Farmer, Sea Farm)
+        # 20202/20203 son respuestas del jugador al saludo 20201.
+        # El patron generico ponia 20204 (la historia entera) como opcion
+        # y trataba "Adios" como interes; aceptar empieza en 20205.
+        return {
+            'tipo': '202',
+            'intro': [],
+            'rechazo_nivel': None,
+            'pregunta': 20201,
+            'ops_preg': [20202, 20203],
+            'historia': [],
+            'propuesta': 20204,
+            'ops_prop': [20205, 20206],
+            'exito': 20207,
+            'progreso': 20208,
+            'completada': [20209, 20210],
+        }
+
+    if qid == 203:  # The Jackstraw's protest (Spike Farmer, Sea Farm)
+        return {
+            'tipo': '203',
+            'intro': [],
+            'rechazo_nivel': None,
+            'pregunta': 20301,
+            'ops_preg': [20302, 20303],
+            'historia': [20304],
+            'propuesta': 20305,
+            'ops_prop': [20306, 20307],
+            'exito': 20308,
+            'progreso': 20309,
+            'completada': [20310, 20311, 20312, 20313],
         }
 
     if qid == 205:  # Delicious Pumpkin Pie (Farm Cook, Sea Farm)
@@ -3657,6 +3706,28 @@ def _info_flujo_mision_bruto(qid: int) -> dict:
             'exito': 90114,
             'progreso': 90115,
             'completada': [90114],
+        }
+
+    if qid in _MISIONES_CIUDAD_CON_ENTREGA_EXTENDIDA:
+        # Los tres mensajes base+6/base+7/base+8 son aceptacion y
+        # confirmacion, no paginas de historia. La respuesta de nivel 10
+        # de las misiones 343/443/542 vive fuera de la secuencia normal,
+        # en base+12.
+        return {
+            'tipo': 'largo',
+            'intro': [],
+            'rechazo_nivel': (
+                base + 12 if qid in _MISIONES_CIUDAD_CON_AVISO_NIVEL
+                else None
+            ),
+            'pregunta': base + 2,
+            'ops_preg': [base + 3, base + 4],
+            'historia': [],
+            'propuesta': base + 5,
+            'ops_prop': [base + 6, base + 7],
+            'exito': base + 8,
+            'progreso': base + 9,
+            'completada': [base + 10, base + 11],
         }
 
     # 1. Patrón B (misiones de Eden como 1572, 1573, 1574, 1575... donde base + 1 es saludo, base + 2/3 opciones, base + 4 rechazo nivel)

@@ -34,40 +34,17 @@ def test_compensation_angel_is_not_published_or_accessible():
     assert '513497' not in rm.datos()['nodes']
 
 
-def test_2026_anniversary_angel_opens_and_runs_the_isolated_coin_exchange(world):
-    import house_services as hs
-    s=world.player(items={20:85007});s.cantidades[20]=10;world.save(s)
-    s.personaje.stage=41;s.personaje.tile_x,s.personaje.tile_y=165,86
-    spawns=rm.poblar(41)
-    assert sum(struct.unpack_from('<I',packet,2)[0]==71410010 for packet in spawns)==1
-    assert sum(struct.unpack_from('<I',packet,2)[0]==71410141 for packet in spawns)==1
-    # Disposicion del oficial CN 8.6.5.7 (captura del 22/11/2026): dos
-    # 周年庆天使, en (165,86) y (168,85), direccion 5 y klass 400.
-    cuerpos={struct.unpack_from('<I',packet,2)[0]:packet[2:]
-             for packet in spawns if packet[:2]==b'\x08\0'}
-    for entity,tile in ((71410010,(165,86)),(71410141,(168,85))):
-        body=cuerpos[entity]
-        assert struct.unpack_from('<II',body,8)==tile
-        assert body[33]==5
-        assert struct.unpack_from('<I',body,34)[0]==40786
-        assert struct.unpack_from('<I',body,40)[0]==400
-        assert struct.unpack_from('<H',body,45)[0]==14771
-    click(s,71410010)
-    assert mid(s)==514661
-    answer(s,1)
-    assert mid(s)==509279
-    answer(s,0)
-    assert s._lyceum_exchange==685
-    assert s._recent_mall_npc=='Anniversary Angel'
-    assert struct.pack('<HI',0x151,685) in s.packets
-
-    # Arbol oficial CN (spmsg, captura 2026-11-23): este NPC sirve la 第三波
-    # (防具类) = grupo 685; el de (168,85) sirve la 第二波 (武器类) = 684.
-    recipe_id=next(rid for rid,row in hs.xml_rows('exchange.xml').items()
-                   if row.get('群組')=='685' and row.get('材料1')=='85007')
-    app.Servidor.__new__(app.Servidor).manejar(
-        s,0x160,None,None,'test',struct.pack('<II',recipe_id,1))
-    assert total(s,85007)==0 and total(s,85008)==1
+def test_2026_anniversary_angels_are_not_spawned_or_clickable(world):
+    # Los dos Anniversary Angel se retiraron del Lyceum por peticion del
+    # usuario. Los grupos 684/685 y sus nodos se conservan como datos, pero
+    # ningun NPC debe generarse ni abrir el canje.
+    entities={struct.unpack_from('<I',packet,2)[0] for packet in rm.poblar(41)}
+    assert not entities & {71410010,71410141}
+    assert not any(n.get('npc_type')==14771 for n in rm.datos()['npcs'])
+    s=world.player();s.personaje.stage=41
+    s.personaje.tile_x,s.personaje.tile_y=165,86
+    assert not rm.pulsar(s,71410010,1)
+    assert getattr(s,'_recent_mall_npc',None) is None
 
 
 def test_daily_clerk_exchange_then_blue_stall_card_use(world):

@@ -2,9 +2,11 @@
 
 [English](README.md) · [Español](README.es.md) · **简体中文**
 
+**开发与后续会话入口：**[游戏内容与代码定位总览](CODEBASE_GUIDE.zh-CN.md)（任务、技能、宠物、地图及全部服务端模块的代码、数据、测试和关联索引，2026-11-26 核对）。
+
 > 译自当前仓库的 `README.md`，核对日期：2026-11-20。英文原文混合了不同时期的记录，以下保留其功能说明、历史数量、限制和来源，不把历史声明当作今天的实测结论。标为“译者核对”的内容是本机代码核查结果。
 >
-> **先看本机说明：**你现在使用的是 `D:\天使之恋Online` 的简体中文 8.6.5.7 客户端，不是原文推荐的定制 IGG 客户端。亮度修复、NPC/怪物中文名称、人物经验 1 倍、技能经验 100 倍、掉落倍率 3 倍已在前一次操作配置。本文不改动账号、角色或服务器设置。
+> **先看本机说明：**你现在使用的是 `D:\天使之恋Online` 的简体中文 8.6.5.7 客户端，不是原文推荐的定制 IGG 客户端。亮度修复、NPC/怪物中文名称、人物经验 1 倍、技能经验 100 倍、掉落倍率 1 倍已在前一次操作配置。本文不改动账号、角色或服务器设置。
 >
 > 配套文档：[GM 指令中文手册](docs/GM_COMMANDS.zh-CN.md) · [当前游玩限制与风险核对](docs/PLAYABILITY.zh-CN.md) · [中文道具查询](data/localization/items.zh-CN.html)
 
@@ -106,6 +108,10 @@ GM 测试使用 `/daily start` 和 `/daily enter`。**原官方日程和抽取�
 - Wolay 和阵营天使等待对话关闭才传送，除非 NPC 自己关窗；四城天使、I Love Eden 任务和广场圣诞树的文本已翻译；启动器发布 `msg.xml`、`quest.xml`、`achievement.xml`、`crown.xml`。
 - Wise Institute 的 Patrol Hounds 从 1 只补为 6 只。Rust 的星辰、问答、聊天过滤、GM 聊天/控制台/文件命令和周三/周六图腾战时钟通过双 TCP 测试。
 - Party Angel 使用原始 12 小时 Archangel's Secret，移除 Compensation Angel。
+
+**11 月 30 日：**
+
+- 喝药、开箱等物品使用不再整屏卡住：首次 `0x002E` 原会同步解析 58 个 XML，之后每瓶药还会在没有 `id` 索引的 `content.db` 上做约 20 次全表扫描。启动预热、数据库索引和 150 ms 重复请求抑制已加入，见[诊断记录](docs/ITEM_USE_STALL_2026-11-30.md)。
 
 以上商城、星辰、家具和每日活动的[来源、测试及限制](docs/MALL_STAR_FURNITURE_DAILY_2026-10-24.md)。
 

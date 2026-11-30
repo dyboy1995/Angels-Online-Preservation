@@ -70,8 +70,8 @@ def test_los_de_nivel_alto_tienen_de_donde_soltar():
         assert cb._DROPS_CACHE.get(nt), '%s (nivel %d) no tiene nada que soltar' % (nom, nv)
 
 
-def test_la_tasa_de_drop_manda_en_cuanto_cae():
-    """Con la tasa alta cae casi siempre; con la baja, casi nunca.
+def test_la_probabilidad_normal_y_su_multiplo():
+    """Un bicho normal cae al 0,5 % con tasa 1x, y el multiplo la escala.
 
     OJO con el bicho que se elija: tiene que NO ser jefe. Antes esto usaba
     el Emerald Croc, que lleva 王=是 en content.db, asi que desde que los
@@ -79,16 +79,23 @@ def test_la_tasa_de_drop_manda_en_cuanto_cae():
     """
     import configuracion as cf
     assert not cb.es_jefe(23765), 'el bicho de la prueba no puede ser jefe'
-    original = cf.TASA_DROP_BASE
+    original_tasa = cf.TASA_DROP_BASE
+    original_random = cb.random.random
     try:
-        cf.TASA_DROP_BASE = 10.5
-        alto = sum(1 for _ in range(300) if cb.botin_items(23765, 'Hardworking Pig', 390))
-        cf.TASA_DROP_BASE = 0.01
-        bajo = sum(1 for _ in range(300) if cb.botin_items(23765, 'Hardworking Pig', 390))
+        cf.TASA_DROP_BASE = 1.0
+        cb.random.random = lambda: 0.0049
+        assert cb.botin_items(23765, 'Hardworking Pig', 390)
+        cb.random.random = lambda: 0.0051
+        assert not cb.botin_items(23765, 'Hardworking Pig', 390)
+
+        cf.TASA_DROP_BASE = 2.0
+        cb.random.random = lambda: 0.0099
+        assert cb.botin_items(23765, 'Hardworking Pig', 390)
+        cb.random.random = lambda: 0.0101
+        assert not cb.botin_items(23765, 'Hardworking Pig', 390)
     finally:
-        cf.TASA_DROP_BASE = original
-    assert alto > 240, 'con tasa 10.5 solo cayo %d de 300' % alto
-    assert bajo < 60, 'con tasa 0.01 cayo %d de 300' % bajo
+        cf.TASA_DROP_BASE = original_tasa
+        cb.random.random = original_random
 
 
 def test_el_botin_pega_con_el_nivel_del_bicho():

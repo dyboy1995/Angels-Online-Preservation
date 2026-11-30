@@ -504,7 +504,7 @@ def armar(estado: dict, bonos_eq: dict = None) -> bytes:
             continue
         if campo == 'nombre':
             nom = localizacion.codificar(
-                str(v), limite=12, legacy='latin1')
+                nombre_mostrado(estado), limite=12, legacy='latin1')
             b[off:off + len(nom)] = nom
         elif campo in ('saciedad', 'sprite'):
             struct.pack_into('<H', b, off, min(0xFFFF, max(0, int(v))))
@@ -843,7 +843,7 @@ def entrada(plantilla: bytes, estado: dict) -> bytes:
             continue
         if campo == 'nombre':
             nom = localizacion.codificar(
-                str(v), limite=LARGO_NOMBRE, legacy='latin1')
+                nombre_mostrado(estado), limite=LARGO_NOMBRE, legacy='latin1')
             e[off:off + LARGO_NOMBRE] = nom + bytes(LARGO_NOMBRE - len(nom))
         elif campo in _U16:
             struct.pack_into('<H', e, off, min(0xFFFF, max(0, int(v))))
@@ -949,6 +949,45 @@ def abreviar_nombre_pet(nombre: str) -> str:
     return s_nom[:12].strip()
 
 
+def nombre_mostrado(estado: dict) -> str:
+    """El nombre que se le manda al cliente.
+
+    El nombre por defecto de una mascota no lo pone el cliente: viaja en el
+    0x0065 y en la entrada del inventario. Los volcados que usa el servidor
+    (mascotas.json / item.xml de content.db) estan en ingles, asi que en un
+    cliente chino el panel y el nombre sobre la mascota salian como
+    "Water Elf Egg". Para las mascotas sin renombrar se usa el nombre del
+    pet.xml gb; el apodo que puso el jugador se respeta siempre.
+    """
+    nombre = str(estado.get('nombre') or '')
+    if not nombre or estado.get('renombrada') or not localizacion.usa_simplificado():
+        return nombre
+    # Una mascota capturada se llama como el monstruo del que salio, no como
+    # el arquetipo de su item. El catalogo tiene el nombre de monster por
+    # npc_type, que es el mismo id que viaja en los spawns.
+    npc_type = int(estado.get('npc_type') or 0)
+    if npc_type > 0:
+        capturado = localizacion.nombre('monster', npc_type, '')
+        if not capturado:
+            apodo = str(estado.get('captured_name') or '')
+            traducido_cap = localizacion.traducir(apodo) if apodo else ''
+            if traducido_cap != apodo:
+                capturado = traducido_cap
+        if capturado:
+            return capturado
+    traducido = _nombres_zh().get(int(estado.get('sprite') or 0))
+    if traducido:
+        return traducido
+    # Si el sprite no esta en el pet.xml gb (mascotas nuevas o de un update
+    # que aun no se extrajo), el item si puede tener nombre en el catalogo.
+    item_id = estado.get('item')
+    if item_id:
+        traducido = localizacion.nombre('item', item_id, '')
+        if traducido:
+            return traducido
+    return localizacion.traducir(nombre)
+
+
 def recien_nacida(nombre: str, sprite: int, nivel: int = 1,
                   hp: int = 127, mp: int = 70, estrellas: int = 1,
                   rango: int = 1, npc_type: int = 0) -> dict:
@@ -1028,7 +1067,8 @@ def entidad_mundo(plantilla: bytes, estado: dict) -> bytes:
             largo = (LARGO_NOMBRE_MUNDO if campo == 'nombre'
                      else LARGO_DUENO)
             t = localizacion.codificar(
-                str(v), limite=largo, legacy='latin1')
+                nombre_mostrado(estado) if campo == 'nombre' else str(v),
+                limite=largo, legacy='latin1')
             b[off:off + largo] = t + bytes(largo - len(t))
         elif campo == 'sprite':
             struct.pack_into('<H', b, off, int(v) & 0xFFFF)
@@ -1113,6 +1153,10 @@ def paquete_renombrar(pet_eid: int, nombre: str, resultado: int = 0) -> bytes:
 #   crianza  el 條件成長值 que hace falta para pasar de etapa
 TABLA = pathlib.Path(__file__).parent / 'plantillas' / 'mascotas.json'
 TABLA_SKILLS = pathlib.Path(__file__).parent / 'plantillas' / 'petskills.json'
+# Nombres por defecto tal como los escribe el pet.xml del cliente chino (gb).
+# mascotas.json salio de un cliente en ingles; el panel de la mascota enseñaba
+# ese nombre porque viaja en el paquete y el cliente no traduce nada.
+TABLA_NOMBRES_ZH = pathlib.Path(__file__).parent / 'plantillas' / 'mascotas_nombres_zh.json'
 TIPO_POR_DEFECTO = '平均型'
 
 # Sta y Soul salen fijos en todas las fichas vistas y no estan en petattrib.
@@ -1122,6 +1166,7 @@ SOUL_BASE = 60
 _MASC = {}
 _TABLA = {}
 _SKILLS = {}
+_NOMBRES_ZH = {}
 
 
 def _tabla():
@@ -1146,6 +1191,18 @@ def _petskills():
     except Exception:
         pass
     return _SKILLS
+
+
+def _nombres_zh():
+    """{sprite: nombre} del pet.xml gb, leido una sola vez."""
+    if _NOMBRES_ZH:
+        return _NOMBRES_ZH
+    try:
+        for k, v in json.loads(TABLA_NOMBRES_ZH.read_text(encoding='utf-8')).items():
+            _NOMBRES_ZH[int(k)] = v
+    except Exception:
+        pass
+    return _NOMBRES_ZH
 
 
 def ficha_de_sprite(sprite) -> dict:

@@ -16348,34 +16348,6 @@
    "spawn_template": "Fortunia"
   },
   {
-   "nombre": "Anniversary Angel",
-   "entity_id": 71410010,
-   "npc_type": 14771,
-   "sprite": 40786,
-   "tile": [
-    165,
-    86
-   ],
-   "root": 514663,
-   "face": 1586,
-   "direccion": 5,
-   "klass": 400
-  },
-  {
-   "nombre": "Anniversary Angel",
-   "entity_id": 71410141,
-   "npc_type": 14771,
-   "sprite": 40786,
-   "tile": [
-    168,
-    85
-   ],
-   "root": 514662,
-   "face": 1586,
-   "direccion": 5,
-   "klass": 400
-  },
-  {
    "nombre": "Feedback Angel",
    "entity_id": 71410142,
    "npc_type": 11427,

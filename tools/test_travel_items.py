@@ -2,7 +2,7 @@
 import copy,sqlite3,struct
 import pytest
 from test_competiciones import world,stored
-import app,eventos,travel_items as travel
+import app,eventos,login,travel_items as travel
 
 
 def test_chinese_mark_rows_are_available_in_the_default_client_tables():
@@ -30,6 +30,37 @@ def test_city_scrolls_use_native_magic16_revival_tag_and_consume_one(world,ident
     assert stored(world,s)['custom_field']=='preserve me'
 
 
+@pytest.mark.parametrize('ident',[1905,17342])
+def test_angel_wings_use_cupid_checkpoint_instead_of_magic_stage_zero(world,ident):
+    s=world.player(items={20:ident});s.cantidades[20]=2
+    s.personaje.stage=114;s.personaje.tile_x,s.personaje.tile_y=100,100
+    s.personaje.checkpoint_stage=41
+    s.personaje.checkpoint_x,s.personaje.checkpoint_y=156,77
+    world.save(s);s.packets.clear();use(s,20)
+    assert (s.personaje.stage,s.personaje.tile_x,s.personaje.tile_y)==(41,156,77)
+    assert world.trips[-1][1:]==(41,156,77)
+    assert s.cantidades[20]==1 and stored(world,s)['stage_id']==41
+    assert stored(world,s)['custom_field']=='preserve me'
+
+
+def test_angel_wings_reposition_inside_the_checkpoint_map(world):
+    s=world.player(items={20:1905})
+    s.personaje.stage=41;s.personaje.tile_x,s.personaje.tile_y=162,85
+    s.personaje.checkpoint_stage=41
+    s.personaje.checkpoint_x,s.personaje.checkpoint_y=156,77
+    world.save(s);use(s,20)
+    assert (s.personaje.stage,s.personaje.tile_x,s.personaje.tile_y)==(41,156,77)
+    assert not world.trips and 20 not in s.inventario
+    assert (stored(world,s)['stage_id'],stored(world,s)['tile_x'],stored(world,s)['tile_y'])==(41,156,77)
+
+
+def test_angel_wings_without_checkpoint_do_not_consume_or_travel(world):
+    s=world.player(items={20:1905});before=copy.deepcopy(stored(world,s))
+    use(s,20)
+    assert stored(world,s)==before and s.inventario=={20:1905}
+    assert not world.trips
+
+
 def test_mark_stone_persists_character_point_and_portal_returns_without_reload(world):
     s=world.player(items={20:3693,21:3694});place(s);use(s,20)
     assert 20 not in s.inventario and stored(world,s)['travel_mark']==dict(stage=41,x=177,y=100)
@@ -37,6 +68,45 @@ def test_mark_stone_persists_character_point_and_portal_returns_without_reload(w
     assert (s.personaje.stage,s.personaje.tile_x,s.personaje.tile_y)==(41,177,100)
     assert not s.inventario and any(p[:2]==b'\x03\0' for p in s.packets)
     assert not any(p[:2]==b'\x0c\0' for p in s.packets)
+
+
+def test_cn_character_packet_exposes_saved_travel_mark(monkeypatch):
+    monkeypatch.setenv('AO_CLIENT_PROTOCOL','cn-8.6.5.7')
+    packet=login.ficha_actual(login.Personaje(travel_mark=dict(stage=7,x=83,y=136)))
+    assert len(packet)==0x1819
+    assert struct.unpack_from('<IHH',packet,0x1763)==(7,83,136)
+    empty=login.ficha_actual(login.Personaje(travel_mark={}))
+    assert struct.unpack_from('<IHH',empty,0x1763)==(0,0,0)
+
+
+def test_cn_mark_stone_pushes_updated_mark_to_client(world,monkeypatch):
+    monkeypatch.setenv('AO_CLIENT_PROTOCOL','cn-8.6.5.7')
+    s=world.player(items={2:26,20:3693,21:3694})
+    s.personaje.habilidades=[(9,10,0)]
+    s.personaje.barra=[[1,601],[2,47382]]
+    s.personaje.hechizos_aprendidos={601,602,603}
+    place(s);s.packets.clear();use(s,20)
+    ficha=next(p for p in s.packets if p[:2]==b'\x02\x00')
+    assert len(ficha)==0x1819
+    assert struct.unpack_from('<IHH',ficha,0x1763)==(41,177,100)
+    # The 0x0002 handler empties both item windows; the native scene handler
+    # needs a full 0x001A immediately afterwards to repopulate them, plus
+    # the spell bar, skill tree and learned spells that the same handler
+    # clears from the character UI.
+    assert s.packets[s.packets.index(ficha)+1][:2]==b'\x1a\x00'
+    backpack=next(p for p in s.packets if p[:2]==b'\x1a\x00')
+    assert struct.unpack_from('<I',backpack,2)[0]==len(s.inventario)
+    assert struct.unpack_from('<I',backpack,6+9)[0]==26
+    assert struct.unpack_from('<I',backpack,6+119+9)[0]==3694
+    bar=s.packets[s.packets.index(backpack)+1]
+    assert bar[:2]==b'\x5b\x00'
+    assert struct.unpack_from('<BH',bar,2)[0:2]==(1,601)
+    assert struct.unpack_from('<BH',bar,2+9)[0:2]==(2,47382)
+    tree=s.packets[s.packets.index(bar)+1]
+    assert tree[:2]==b'\x1c\x00'
+    spell=s.packets[s.packets.index(tree)+1]
+    assert spell[:2]==b'\x1d\x00'
+    assert struct.unpack_from('<IB',spell,2)[0:2]==(s.personaje.entity_id,3)
 
 
 def test_two_maple_marks_have_independent_immutable_points_and_spend_scroll_only(world):

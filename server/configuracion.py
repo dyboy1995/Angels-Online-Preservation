@@ -23,9 +23,10 @@ STRAW_DROP_PROBABILIDAD = 0.50  # 暂定值；用户记得掉落率较高
 # 1.0 = 官方正常经验
 # 2.0 = 双倍经验，以此类推
 TASA_EXP_BASE = 1.0           # 人物经验倍率
-TASA_SKILL_EXP_BASE = 100.0     # 技能经验倍率（体力/技能）
-TASA_DROP_BASE = 3.0          # 道具掉落概率倍率
-TASA_ORO_BASE = 8.0           # 击杀怪物获得的金币倍率
+TASA_SKILL_EXP_BASE = 1000.0     # 技能经验倍率（体力/技能）
+TASA_DROP_BASE = 1.0          # 道具掉落概率倍率
+PROBABILIDAD_BOTIN_NORMAL = 0.005  # 普通怪每次击杀的基础掉落概率
+TASA_ORO_BASE = 5.0           # 击杀怪物获得的金币倍率
 
 # =====================================================================
 # 房屋、舞会与宠物房配置
@@ -263,25 +264,37 @@ FLECHAS_INFINITAS = True
 # =====================================================================
 # 客户端季节模式与本地更新器（START.EXE）
 # =====================================================================
-# 控制 Angel Lyceum（map041.mpc）的视觉主题，服务端会自动同步到本地客户端：
-#   - 'normal'    ：经典无雪 Angel Lyceum（update25/map041.mpc）
-#   - 'navidad'   ：圣诞节雪景 Angel Lyceum（update26/map041.mpc）
-#   - 'halloween' ：万圣节 Angel Lyceum（041halloween.mpc）
-#   - 'sakura'    ：樱花季 Angel Lyceum（041sakura.mpc）
-#   - 'verano'    ：夏日祭 Angel Lyceum（041matsuri.mpc）
+# 控制 Angel Lyceum（场景 41）和几座城市的视觉主题。服务端每次启动时
+# （cliente_local.aplicar_modo_estacion）改的不是 map041.mpc —— 那是所有
+# 季节共用的基础地图 —— 而是客户端最新 pak 里的 SETTING\GB\stage.xml：
+# 给对应 <場景> 加/换 裝飾地圖檔 并改 天氣。CN 8.6.5.7 的 stage.xml 在
+# update29.pak；TW 客户端在 update26.pak。服务端自己找编号最大的那个 pak。
+#   - 'normal'    ：不加装饰，天氣="無"（客户端默认就是这样）
+#   - 'navidad'   ：041xmas.mpc，天氣="小雪"
+#   - 'halloween' ：041halloween.mpc，天氣="無"
+#   - 'sakura'    ：041sakura.mpc，天氣="無"
+#   - 'verano'    ：041matsuri.mpc，天氣="無"
+# 装饰地图取自 server/plantillas/mapas_estacion，写到客户端 map\ 目录
+# （散装文件优先于 pak）。已核对：041xmas/041halloween/041sakura 等与
+# CN 客户端 data1.pak 里的同名文件逐字节一致；只有 041matsuri 是 TW
+# 客户端独有、CN 包里没有，verano 模式只能靠仓库模板。
 MODO_ESTACION = 'normal'
 
-# 本地客户端路径，用于同步季节模式和启动器 START.EXE。
-# 客户端所在位置。这里只是提示：如果路径不对，服务端会自行查找
-# （cliente_local.ruta_cliente）。只要目录里有 Angel.exe 和至少一个 .pak
-# 就会被接受，查找顺序为：环境变量 AO_CLIENTE、此路径、常见安装位置，
-# 以及仓库自身旁边的目录——通常客户端就放在服务端旁边。留空也可以。
-RUTA_CLIENTE = r'C:\AO\Angels Online'
+# 客户端所在位置，用于同步季节模式和启动器 START.EXE。
+# 注意：start-local.ps1 会设置 AO_CLIENTE=D:\天使之恋Online，环境变量
+# 优先于这里；换客户端目录时两处都要改。路径不对也没关系，服务端会自行
+# 查找（cliente_local.ruta_cliente）：只要目录里有 angel.dat（或 Angel.exe）
+# 和至少一个 .pak 就会被接受。查找顺序为：AO_CLIENTE、此路径、常见安装
+# 位置、仓库旁边的目录。留空也可以。
+RUTA_CLIENTE = r'D:\天使之恋Online'
 PUERTO_UPDATE_FTP = 2121
 # 在某些 Windows 安装中 8080 落在系统保留的 TCP 端口范围内
 # （例如 8067-8166），即使没有进程监听也会产生 WinError 10013。
 # 8280 在补丁后的 START.EXE URL 中长度相同，且不在该范围内。
 PUERTO_UPDATE_HTTP = 8280
+# 本地更新器补丁只针对 IGG/Global 的 START.EXE（固定的文件大小和偏移）。
+# CN 8.6.5.7 的 START.EXE 是另一个二进制，服务端检测到后只会跳过，不会
+# 再往里面写偏移；CN 客户端用 启动客户端.bat 直接跑 angel.dat 即可。
 
 
 # 新宠物出现时的等级。属性由 petattrib 按职业和该等级计算，已验证：

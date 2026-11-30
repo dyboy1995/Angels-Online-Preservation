@@ -197,6 +197,49 @@ def ficha_actual(p: Personaje) -> bytes:
     return _ficha(p, base)
 
 
+def inventario_actual(p: Personaje) -> bytes:
+    """Sub-mensaje 0x001A con el inventario y el equipo actuales.
+
+    El 0x0002 rehace la ficha del cliente y vacia la ventana de equipo y la
+    mochila. Cualquier reenvio en caliente de esa ficha debe ir seguido de
+    este paquete; si no, los objetos siguen en el servidor pero el cliente
+    pinta las dos ventanas enteras vacias hasta reconectar.
+    """
+    import inventario as _inv
+    # Asegurar deed activa en slot 376 para WND_HOUSEINFO (Take Back sub_622D90 / Show)
+    deed_activa = 10115
+    if getattr(p, 'casa', None) and isinstance(p.casa, dict):
+        deed_activa = int(p.casa.get('deed_id') or 10115)
+    p.inventario[376] = deed_activa
+    _instancias = _inv.sincronizar_instancias(p)
+    # Con la cantidad REAL de cada casilla: aqui iba un 1 fijo, asi que una
+    # pila de diez pociones se veia como una sola hasta que algo mandara un
+    # refresco. El oro vive en la ranura 0 y su cantidad es p.oro.
+    _items = [(int(r), _inv.ITEM_ORO if int(r) == _inv.RANURA_ORO else int(it),
+               p.oro if int(r) == _inv.RANURA_ORO
+               else max(1, int((p.cantidades or {}).get(int(r),
+                                                  (p.cantidades or {}).get(str(r), 1)))),
+               _instancias[int(r)])
+              for r, it in p.inventario.items()
+              # DE LA 167 EN ADELANTE es todo del personaje y se quedaba fuera
+              # de este filtro, que solo dejaba pasar hasta la 120 y las
+              # ocultas de mision. Como esto se manda al entrar y en CADA
+              # cambio de mapa, al cruzar un portal desaparecia del cliente
+              # aunque el servidor lo tuviera guardado en su sitio:
+              #   167..174  la ropa de fashion puesta
+              #   175       la insignia
+              #   176..275  la bolsa de Fashion (4 paginas de 25)
+              #   276..     las pestanas Card y Furniture de esa bolsa
+              #   616       la burbuja de chat puesta
+              #   617..666  la bolsa de burbujas de chat
+              if (int(r) == _inv.RANURA_ORO or (it and int(it) > 0))
+              and (int(r) <= 154 or 156 <= int(r) <= 666)]
+    return _inv.completo(p.char_id, _items, p.entity_id,
+                         mejoras=getattr(p, 'mejoras', None),
+                         mascota=getattr(p, 'mascota', None),
+                         mascotas=getattr(p, 'mascotas', None))
+
+
 def secuencia(p: Personaje):
     """Devuelve [bytes] -- cada uno un sub-mensaje listo (opcode incluido)."""
     global _SEC
@@ -299,42 +342,7 @@ def secuencia(p: Personaje):
             # El inventario. Antes se mandaba la plantilla tal cual, o sea el
             # inventario del personaje que se grabo; ahora se arma con el del
             # jugador, asi que cada item aparece en su ranura.
-            import inventario as _inv
-            # Asegurar deed activa en slot 376 para WND_HOUSEINFO (Take Back sub_622D90 / Show)
-            deed_activa = 10115
-            if getattr(p, 'casa', None) and isinstance(p.casa, dict):
-                deed_activa = int(p.casa.get('deed_id') or 10115)
-            p.inventario[376] = deed_activa
-            _instancias = _inv.sincronizar_instancias(p)
-            # Con la cantidad de cada cosa: el oro vive en la ranura 0 y su
-            # item_id siempre es 1 (ITEM_ORO) y su cantidad es p.oro.
-            # Con la cantidad REAL de cada casilla: aqui iba un 1 fijo, asi
-            # que una pila de diez pociones se veia como una sola hasta que
-            # algo mandara un refresco. El oro vive en la ranura 0 y su
-            # cantidad es p.oro.
-            _items = [(int(r), _inv.ITEM_ORO if int(r) == _inv.RANURA_ORO else int(it),
-                       p.oro if int(r) == _inv.RANURA_ORO
-                       else max(1, int((p.cantidades or {}).get(int(r), (p.cantidades or {}).get(str(r), 1)))),
-                       _instancias[int(r)])
-                      for r, it in p.inventario.items()
-                      # DE LA 167 EN ADELANTE es todo del personaje y se
-                      # quedaba fuera de este filtro, que solo dejaba pasar
-                      # hasta la 120 y las ocultas de mision. Como esto se
-                      # manda al entrar y en CADA cambio de mapa, al cruzar un
-                      # portal desaparecia del cliente aunque el servidor lo
-                      # tuviera guardado en su sitio:
-                      #   167..174  la ropa de fashion puesta
-                      #   175       la insignia
-                      #   176..275  la bolsa de Fashion (4 paginas de 25)
-                      #   276..     las pestanas Card y Furniture de esa bolsa
-                      #   616       la burbuja de chat puesta
-                      #   617..666  la bolsa de burbujas de chat
-                      if (int(r) == _inv.RANURA_ORO or (it and int(it) > 0))
-                      and (int(r) <= 154 or 156 <= int(r) <= 666)]
-            salida.append(_inv.completo(p.char_id, _items, p.entity_id,
-                                        mejoras=getattr(p, 'mejoras', None),
-                                        mascota=getattr(p, 'mascota', None),
-                                        mascotas=getattr(p, 'mascotas', None)))
+            salida.append(inventario_actual(p))
 
         elif op == 0x0008:
             # En Guide Palace (stage 51), asegurar las coordenadas exactas de AngelWar:
@@ -1613,7 +1621,9 @@ def _ficha(p, base):
     # REA5E9C90 copies the native recipe bitmap from packet+1877.
     if len(crudo)>=1877+2048:
         crudo[1877:1877+2048]=__import__('production_sites').bits(p)
-    return __import__('seguridad_comercio').ajustar_ficha(bytes(crudo), p.stage)
+    return __import__('seguridad_comercio').ajustar_ficha(
+        bytes(crudo), p.stage, getattr(p, 'travel_mark', None),
+        checkpoint_stage=getattr(p, 'checkpoint_stage', 0))
 
 
 def _quests(p, base):

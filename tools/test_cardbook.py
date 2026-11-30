@@ -1,6 +1,7 @@
 """Isolated Card Book regression checks; never imports live accounts DB."""
 import ast
 import copy
+from contextlib import closing
 import importlib.util
 import json
 import os
@@ -33,7 +34,8 @@ sys.modules['cuentas'] = cuentas
 
 # Exercise the actual inventory helpers, without app import/startup side effects.
 tree_app = ast.parse((STAGE / 'app.py').read_text(encoding='utf-8'))
-names = {'_meter', '_sacar', '_cantidades', '_cant_de', '_instancias'}
+names = {'_meter', '_sacar', '_cantidades', '_cant_de', '_instancias',
+         '_peso_excedido'}
 helpers = {n.name: n for n in tree_app.body if isinstance(n, ast.FunctionDef)
            and n.name in names}
 ns = {'log': cartas.log, '_ranura_libre': lambda bolsa: next(
@@ -50,6 +52,9 @@ cartas._SETS = {s['id']: s for s in json.loads(
 
 class CardBook(unittest.TestCase):
     def setUp(self):
+        self.protocol = patch.dict(os.environ, {'AO_CLIENT_PROTOCOL': 'igg'})
+        self.protocol.start()
+        self.addCleanup(self.protocol.stop)
         self.tmp = tempfile.TemporaryDirectory()
         cuentas.BASE = Path(self.tmp.name)
         cuentas.DB_PATH = cuentas.BASE / 'accounts.db'
@@ -67,8 +72,8 @@ class CardBook(unittest.TestCase):
         con.close()
         self.persist = patch.object(cuentas, '_notificar_cambio')
         self.notify = self.persist.start()
-        p = SimpleNamespace(entity_id=1123, char_id=123, cartas=[], cartas_canjes=[],
-                            mejoras={}, mascota={}, mascotas={})
+        import login
+        p = login.Personaje(entity_id=1123, char_id=123)
         self.sent = []
         self.ses = SimpleNamespace(usuario='tester', personaje=p,
                                    inventario={276: 5346}, cantidades={276: 2},
@@ -80,7 +85,7 @@ class CardBook(unittest.TestCase):
         self.tmp.cleanup()
 
     def saved(self):
-        with sqlite3.connect(cuentas.DB_PATH) as c:
+        with closing(sqlite3.connect(cuentas.DB_PATH)) as c:
             return json.loads(c.execute('SELECT datos FROM personajes').fetchone()[0])
 
     def register(self, slot=276):
@@ -204,6 +209,57 @@ class CardBook(unittest.TestCase):
         result = login._ficha(p, raw)
         self.assertEqual(result[3959:4087], cartas.bitmap(p.cartas, 1024))
         self.assertEqual(result[4087:4119], cartas.bitmap(p.cartas_canjes, 256))
+
+    def test_cn_profile_writes_native_offsets_without_overwriting_recipes(self):
+        p = SimpleNamespace(cartas=[1, 2, 3, 4, 6, 8, 76, 1023],
+                            cartas_canjes=[1, 106, 255])
+        original = bytearray(b'\x55' * 0x1819)
+        result = bytearray(original)
+        with patch.dict(os.environ, {'AO_CLIENT_PROTOCOL': 'cn-8.6.5.7'}):
+            cartas.perfil(result, p)
+        self.assertEqual(result[0x1777:0x17f7], cartas.bitmap(p.cartas, 1024))
+        self.assertEqual(result[0x17f7:0x1817], cartas.bitmap(p.cartas_canjes, 256))
+        self.assertEqual(result[:0x1777], original[:0x1777])
+        self.assertEqual(result[0x1817:], original[0x1817:])
+        self.assertEqual(len(result), len(original))
+
+    def test_cn_empty_profile_clears_both_native_bitmaps(self):
+        result = bytearray(b'\xff' * 0x1819)
+        with patch.dict(os.environ, {'AO_CLIENT_PROTOCOL': 'cn-8.6.5.7'}):
+            cartas.perfil(result, self.ses.personaje)
+        self.assertEqual(result[0x1777:0x1817], bytes(160))
+
+    def test_cn_registration_survives_reconnect_and_profile_refresh(self):
+        import login
+        login.PLANTILLAS = ROOT / 'server/plantillas'
+        with patch.dict(os.environ, {'AO_CLIENT_PROTOCOL': 'cn-8.6.5.7'}):
+            self.register()
+            self.assertEqual(struct.unpack('<HIBBII', self.sent[-1]),
+                             (0x001D, 1123, 1, 27, 1, 1))
+            p = login.Personaje(cartas=self.saved()['cartas'])
+            refresh = login.ficha_actual(p)
+            # Territory ownership is unrelated to the Card Book and is
+            # absent from this deliberately minimal accounts database.
+            with patch('totem_war.paquete_territorios', return_value=b''):
+                scene = next(packet for packet in login.secuencia(p)
+                             if packet[:2] == b'\x02\x00')
+        for result in (refresh, scene):
+            self.assertEqual(len(result), 0x1819)
+            self.assertEqual(result[0x1777:0x17f7], cartas.bitmap([1], 1024))
+            self.assertEqual(result[0x17f7:0x1817], bytes(32))
+            # CN uses the legacy Card Book offsets for recipes, not cards.
+            self.assertEqual(result[3959:4119], bytes(160))
+
+    def test_cn_full_element_set_and_reward_flag_survive_real_profile(self):
+        import login
+        login.PLANTILLAS = ROOT / 'server/plantillas'
+        p = login.Personaje(cartas=[1, 2, 3, 4, 6, 8, 76], cartas_canjes=[1])
+        with patch.dict(os.environ, {'AO_CLIENT_PROTOCOL': 'cn-8.6.5.7'}):
+            result = login.ficha_actual(p)
+        owned = result[0x1777:0x17f7]
+        self.assertEqual(sum(bool(owned[cid // 8] & (1 << (cid % 8)))
+                             for cid in cartas.sets()[1]['cartas']), 4)
+        self.assertTrue(result[0x17f7] & (1 << 1))
 
 
 if __name__ == '__main__':

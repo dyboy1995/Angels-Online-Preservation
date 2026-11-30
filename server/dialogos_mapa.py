@@ -71,6 +71,8 @@ def _arbol(stage, con_sp=True):
             _TODO = json.loads(RUTA.read_text(encoding='utf-8'))
         except Exception:
             _TODO = {}
+        _corregir_ramas_de_entrega_q204(_TODO)
+        _corregir_premios_que_caen_en_bolsa_llena(_TODO)
         try:
             import totem_war as _tw
             if _tw.MODO == 'antigua':
@@ -84,6 +86,120 @@ def _arbol(stage, con_sp=True):
         import olympus,recent_mall
         return {**result,**olympus.datos()['nodes'],**recent_mall.datos()['nodes']}
     return result
+
+
+def _corregir_ramas_de_entrega_q204(todo):
+    """Avanza "Sending parcels" al hablar con su destinatario.
+
+    El MPC de Spike Farm abre desde el menu de Farm Mistress el arbol 20402.
+    En el primer paso ese arbol vuelve a ofrecer la mision que ya esta en
+    curso, aunque el jugador lleve el paquete y el diario pida encontrarla.
+    Las ramas siguientes corrigen el recorrido oficial sin cambiar el resto
+    del arbol: 1000059 acepta el encargo y pasa al segundo paso; los otros
+    dos nodos son el recordatorio y la despedida de los pasos posteriores.
+    """
+    nodos = todo.get('6') or {}
+    nodo = nodos.get('1000074') or {}
+    acciones = nodo.get('a') or ()
+    if (nodo.get('m') != 20401
+            or [25, [20402]] not in acciones
+            or not all(str(k) in nodos for k in (1000054, 1000055, 1000059))):
+        return
+    # Algunos personajes aceptaron la mision por el compilador y no pasaron
+    # por 20401, el nodo nativo que crea el paquete. Reponerlo aqui evita que
+    # el siguiente paso dependa de una rama distinta del arbol.
+    nodos['90020401'] = {
+        'm': 20408,
+        'c': 15,
+        'a': [
+            [10, [298, 1, 0, 0, 0, 0, 0, 0, 0, 0]],
+            [4, [204, 1]],
+        ],
+    }
+    nodo['r'] = [
+        {'si': [[2, [204, 0], False], [6, [298, 0, 0], False]],
+         'o': False, 'ir': 90020401},
+        {'si': [[2, [204, 0], False]], 'o': False, 'ir': 1000059},
+        {'si': [[2, [204, 1], False]], 'o': False, 'ir': 1000055},
+        {'si': [[2, [204, 2], False]], 'o': False, 'ir': 1000054},
+    ]
+
+
+def _corregir_premios_que_caen_en_bolsa_llena(todo):
+    """Recupera los premios que el arbol manda a la bolsa llena.
+
+    En los mapas 6 y 7 hay ocho misiones (205-209, 211, 212 y 215) cuyo nodo
+    de entrega lleva el texto del premio y apunta a otro nodo que solo dice
+    "la bolsa esta llena" (mensaje nativo 318). El nodo que de verdad da la
+    experiencia, los creditos y cierra la mision quedo sin ninguna referencia:
+    el cliente lo genera como rama interior y el extractor no conserva esa
+    arista.
+
+    Si el nodo de entrega no hace nada mas y hay un unico nodo huerfano con su
+    mismo mensaje y un SET_STEP de premio, se funden: se copian las acciones
+    al nodo visible y se quita el salto a la bolsa llena. Asi el texto sale
+    una sola vez, se aplica el premio y la mision termina. Los casos con
+    eleccion de premio o creacion de objeto (213, 214) no cumplen esta forma
+    y se dejan intactos.
+    """
+    for stage, arbol in todo.items():
+        if not isinstance(arbol, dict):
+            continue
+        destinos = set()
+        for nodo in arbol.values():
+            if not isinstance(nodo, dict):
+                continue
+            if nodo.get('s'):
+                destinos.add(str(nodo['s']))
+            for _msg, destino in nodo.get('o') or ():
+                destinos.add(str(destino))
+            for rama in nodo.get('r') or ():
+                if rama.get('ir'):
+                    destinos.add(str(rama['ir']))
+        bolsa = {
+            clave for clave, nodo in arbol.items()
+            if isinstance(nodo, dict) and nodo.get('m') == 318
+            and not nodo.get('s') and not nodo.get('o')
+            and not nodo.get('r') and not nodo.get('a')
+        }
+        if not bolsa:
+            continue
+        for clave, nodo in list(arbol.items()):
+            if not isinstance(nodo, dict) or str(nodo.get('s')) not in bolsa:
+                continue
+            candidatos = []
+            for otra_clave, otro in list(arbol.items()):
+                if (otra_clave == clave or otra_clave in destinos
+                        or not isinstance(otro, dict)):
+                    continue
+                if (otro.get('m') != nodo.get('m') or otro.get('o')
+                        or otro.get('r')):
+                    continue
+                acciones = otro.get('a') or ()
+                if not any(a and a[0] == 4 for a in acciones):
+                    continue
+                if not any(a and a[0] in (7, 10, 19, 51, 81)
+                           for a in acciones):
+                    continue
+                candidatos.append(otra_clave)
+            if len(candidatos) != 1:
+                continue
+            premio = arbol[candidatos[0]]
+            acciones = list(nodo.get('a') or ())
+            for accion in premio.get('a') or ():
+                if accion not in acciones:
+                    acciones.append(accion)
+            if acciones:
+                nodo['a'] = acciones
+            if premio.get('s'):
+                nodo['s'] = premio['s']
+            else:
+                nodo.pop('s', None)
+            arbol.pop(candidatos[0], None)
+            log.info(
+                'dialogo %s: premio %s recuperado en el nodo %s '
+                '(antes terminaba en el aviso 318 de bolsa llena)',
+                stage, premio.get('m'), clave)
 
 
 def arbol_sp():
@@ -460,6 +576,12 @@ CONDICIONES_DE_MISION = frozenset((2, 7, 11, 13))   # QUEST_STEP, QUESTITEM, QUE
 # dialogo de los Angeles de faccion; el arbol no lo hace).
 STAGES_SIN_ARBOL_DE_MISION = frozenset((51, 57, 58))
 ACCION_SET_STEP = 4
+ACCION_SELECT_SEQ_QUEST = 26
+ACCION_SELECT_RANDOM_QUEST = 27
+ACCIONES_DE_SELECCION_DE_MISION = frozenset((
+    ACCION_SELECT_SEQ_QUEST,
+    ACCION_SELECT_RANDOM_QUEST,
+))
 _RAICES_NPC = {}
 
 
@@ -506,13 +628,118 @@ def _mira_misiones(arbol, k, visto=None, prof=0):
     n = arbol.get(str(k))
     if not n:
         return False
-    if any(a and a[0] == ACCION_SET_STEP for a in n.get('a') or ()):
+    if any(a and (a[0] == ACCION_SET_STEP
+                  or a[0] in ACCIONES_DE_SELECCION_DE_MISION)
+           for a in n.get('a') or ()):
         return True
     for r in n.get('r', ()):
         if any(c[0] in CONDICIONES_DE_MISION for c in r.get('si', ())):
             return True
     sig = [r.get('ir') for r in n.get('r', ())] + [d for _m, d in n.get('o', ())] + [n.get('s')]
     return any(_mira_misiones(arbol, str(x), visto, prof + 1) for x in sig if x)
+
+
+def _pares_de_seleccion_de_mision(nodo):
+    """(accion, [(mision, destino), ...]) de un nodo selector, o (None, [])."""
+    for numero, parms in nodo.get('a') or ():
+        if numero not in ACCIONES_DE_SELECCION_DE_MISION:
+            continue
+        pares = []
+        for i in range(0, min(len(parms or ()), 10), 2):
+            if i + 1 >= len(parms):
+                break
+            quest, destino = int(parms[i] or 0), int(parms[i + 1] or 0)
+            if quest and destino:
+                pares.append((quest, destino))
+        return numero, pares
+    return None, []
+
+
+def resolver_selector_de_mision(arbol, raiz, ctx, prof=0):
+    """Resuelve SELECT_SEQ_QUEST / SELECT_RANDOM_QUEST en `raiz`.
+
+    Devuelve `(mision, nodo)` cuando el nodo es un selector y hay una mision
+    que abrir; `(None, None)` si el nodo es un selector sin ninguna mision
+    disponible. La cola de misiones mantiene el orden del script.
+
+    Si una mision ya esta en curso se abre esa, tambien para el selector
+    aleatorio. Al ofrecer una nueva se omiten las terminadas. Los dos
+    selectores toman la primera restante: el mapa ya ha elegido antes el
+    grupo/banda correcta y el registro del servidor no conoce por separado
+    que candidato del pool aleatorio puede ofrecer a cada personaje. Elegir
+    indiscriminadamente otro podria saltarse una cadena o su nivel.
+
+    Varios NPC abren una raiz sin texto cuyo unico cometido es elegir entre
+    una cadena de misiones. Si se entrega esa raiz al recorredor tal cual no
+    hay mensaje ni accion traducida y se cae en la plantilla generica. La
+    cadena del mapa ya trae pares (mision, nodo), en el orden oficial; el
+    selector decide cual de ellos debe abrirse.
+    """
+    if ctx is None or prof > 8:
+        return None, None
+    n = arbol.get(str(raiz))
+    if n is None:
+        return None, None
+    accion, pares = _pares_de_seleccion_de_mision(n)
+    if not accion:
+        return None, int(raiz)
+    en_curso, disponibles = [], []
+    for quest, destino in pares:
+        try:
+            if bool(ctx.mision_en_curso(quest)):
+                en_curso.append((quest, destino))
+                continue
+        except Exception:
+            pass
+        try:
+            terminada = bool(ctx.mision_terminada(quest))
+        except Exception:
+            terminada = False
+        if not terminada:
+            disponibles.append((quest, destino))
+    candidatos = en_curso or disponibles
+    if not candidatos:
+        return None, None
+    quest, destino = candidatos[0]
+    _siguiente, nodo = resolver_selector_de_mision(
+        arbol, destino, ctx, prof + 1)
+    return quest, int(nodo) if nodo is not None else None
+
+
+def _primer_selector_de_mision(arbol, raiz, ctx, visto=None, prof=0):
+    """El primer selector de misiones que alcanza este recorrido ahora."""
+    visto = set() if visto is None else visto
+    k = str(raiz)
+    if k in visto or prof > 24:
+        return None, None
+    visto.add(k)
+    n = arbol.get(k)
+    if n is None:
+        return None, None
+    accion, _pares = _pares_de_seleccion_de_mision(n)
+    if accion:
+        return resolver_selector_de_mision(arbol, k, ctx)
+    for rama in n.get('r', ()):
+        try:
+            cumple = _cumple(rama, ctx)
+        except Exception:
+            # Este recorrido solo busca un selector escondido para adelantar
+            # la comprobacion de nivel. Si el contexto no puede evaluar una
+            # condicion secundaria, esa rama no puede aportar una certeza y
+            # no debe tumbar el resto del dialogo.
+            cumple = False
+        if cumple:
+            return _primer_selector_de_mision(
+                arbol, rama.get('ir'), ctx, visto, prof + 1)
+    for destino in ([d for _m, d in n.get('o', ())]
+                    + [n.get('s')]):
+        if not destino:
+            continue
+        quest, nodo = _primer_selector_de_mision(
+            arbol, destino, ctx, visto, prof + 1)
+        if quest:
+            return quest, nodo
+    return None, None
 
 
 def arbol_de_mision_para(stage, retrato, ctx, raiz=None):
@@ -524,12 +751,43 @@ def arbol_de_mision_para(stage, retrato, ctx, raiz=None):
     arbol = _arbol(stage, con_sp=False)
     if raiz is None:
         raiz = raiz_de_mision(stage, retrato)
-    elif str(raiz) not in arbol or not _mira_misiones(arbol, str(raiz)):
+        if raiz is None:
+            return None
+    quest_seleccionada, raiz = resolver_selector_de_mision(
+        arbol, raiz, ctx)
+    if raiz is None:
+        return None
+    if not quest_seleccionada:
+        quest_seleccionada, _destino_selector = (
+            _primer_selector_de_mision(arbol, raiz, ctx))
+    if quest_seleccionada and not ctx.mision_en_curso(quest_seleccionada):
+        # La comprobacion de nivel/raengo de la plantilla generica se hace
+        # antes que el arbol. Si se deja entrar directamente al selector, un
+        # jugador de nivel bajo ve primero toda la oferta. Devolver None
+        # conserva esa puerta de entrada, que muestra el aviso exacto.
+        try:
+            import dialogos as _dl_q
+            import misiones as _mis_q
+            flujo_q = _dl_q.info_flujo_mision(quest_seleccionada) or {}
+            requerido = _mis_q.nivel_y_rango_requeridos(quest_seleccionada)
+            aviso = flujo_q.get('rechazo_nivel')
+            if aviso:
+                requerido = (
+                    int(_dl_q.nivel_minimo_de_mensaje(aviso) or 0)
+                    or requerido[0],
+                    requerido[1],
+                )
+            nivel, rango = requerido
+            if ((nivel and int(ctx.nivel()) < nivel)
+                    or (rango and int(ctx.rango()) < rango)):
+                return None
+        except Exception:
+            log.debug('comprobacion de nivel antes del selector',
+                      exc_info=True)
+    if str(raiz) not in arbol or not _mira_misiones(arbol, str(raiz)):
         # La asociacion NPC -> nodo del MPC identifica al interlocutor,
         # aunque comparta retrato con otra raiz (Healing Lecturer, 60401).
         # Nunca elegir por ese retrato un arbol distinto del NPC conocido.
-        return None
-    if raiz is None:
         return None
     k, prof, de_mision = str(raiz), 0, False
     while prof < 8:
@@ -547,13 +805,14 @@ def arbol_de_mision_para(stage, retrato, ctx, raiz=None):
             break
         k, prof = str(salto), prof + 1
     if de_mision or _llega_a_set_step(arbol, k):
-        return raiz
+        return int(raiz)
     return None
 
 
 def _llega_a_set_step(arbol, k, visto=None, prof=0):
     """Si desde `k` (sin seguir ramas: lo que se dice y se elige) se llega a
-    un SET_STEP."""
+    un SET_STEP. Las ramas condicionales tambien cuentan: una oferta puede pasar
+    por la comprobacion de nivel antes de aceptar la mision."""
     visto = set() if visto is None else visto
     if k in visto or prof > 20:
         return False
@@ -561,7 +820,10 @@ def _llega_a_set_step(arbol, k, visto=None, prof=0):
     n = arbol.get(str(k))
     if not n:
         return False
-    if any(a and a[0] == ACCION_SET_STEP for a in n.get('a') or ()):
+    if any(a and (a[0] == ACCION_SET_STEP
+                  or a[0] in ACCIONES_DE_SELECCION_DE_MISION)
+           for a in n.get('a') or ()):
         return True
-    sig = [d for _m, d in n.get('o', ())] + [n.get('s')]
+    sig = ([d for _m, d in n.get('o', ())] + [n.get('s')]
+           + [r.get('ir') for r in n.get('r', ())])
     return any(_llega_a_set_step(arbol, str(x), visto, prof + 1) for x in sig if x)

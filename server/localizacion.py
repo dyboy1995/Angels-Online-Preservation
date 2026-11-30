@@ -42,6 +42,15 @@ def activa():
     return _codificacion() is not None
 
 
+def usa_simplificado():
+    """Si el cliente es chino simplificado (GB).
+
+    Los datos nativos de un cliente BIG5 ya vienen en su idioma; solo el
+    cliente gb necesita que el servidor mande los nombres traducidos.
+    """
+    return _traduccion_simplificada()
+
+
 @functools.lru_cache(maxsize=4)
 def _leer_catalogo(path):
     try:

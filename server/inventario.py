@@ -35,6 +35,7 @@ import re
 import sqlite3
 import struct
 import mascotas as _ms
+import localizacion
 import time
 
 # Faltaba: vaciar_ranura() lo usaba y, al pasarle una casilla fuera del tope,
@@ -348,8 +349,7 @@ def movimiento(origen: int, destino: int, char_id: int, item_id: int,
     if 'dur' in o:
         struct.pack_into('<I', b, o['dur'], durabilidad(item_id))
     if es_mascota(item_id):
-        nombres_elfos = {3396: b"Water Elf\x00", 3397: b"Fire Elf\x00", 3398: b"Wind Elf\x00", 3399: b"Earth Elf\x00"}
-        nom_pet = nombres_elfos.get(item_id, b"Pet\x00")
+        nom_pet = nombre_mascota_en(item_id)
         it_pos = o['item']
         b[it_pos + 4:it_pos + 4 + len(nom_pet)] = nom_pet
     return struct.pack('<H', 0x001B) + bytes(b)
@@ -1428,6 +1428,25 @@ def datos_mascota(item_id: int) -> dict:
     return d
 
 
+def nombre_mascota_en(item_id: int, limite: int = 16) -> bytes:
+    """Nombre visible de un item-mascota, ya en el idioma del cliente.
+
+    En el 0x001B de mover/entregar la mascota lleva su nombre dentro del
+    bloque del item. Antes habia un mapa a mano con los cuatro elfos y "Pet"
+    para todo lo demas, en ingles; ahora sale de datos_mascota + el nombre
+    gb de pet.xml.
+    """
+    d = datos_mascota(item_id)
+    nombre = d.get('nombre') or 'Pet'
+    if nombre != 'Pet':
+        # datos_mascota cae en el Fire Elf Egg cuando el item no esta en las
+        # tablas; no convertir ese relleno en un nombre chino que no toca.
+        nombre = _ms.nombre_mostrado({'nombre': nombre,
+                                      'sprite': d.get('sprite'),
+                                      'item': item_id})
+    return localizacion.codificar(nombre, limite=limite, legacy='ascii')
+
+
 def es_mascota(item_id: int) -> bool:
     """Si el item es una mascota o huevo de mascota (categoria '寵物' / '寵物蛋' / '魔獸蛋').
     
@@ -1485,6 +1504,51 @@ def fila_item(con, columnas: str, item_id: int):
         if fila:
             return fila
     return None
+
+
+def asegurar_indices_content(db_path=None) -> int:
+    """Create the missing `id` indexes used by every content lookup.
+
+    `corpus/content.db` had no indexes at all. A single potion use ran about
+    20 item/drop/magic lookups and each one scanned a whole table: 7-22 ms
+    per item table and 420 ms per potion (measured 2026-11-30). The same
+    indexes took 0.23 s to build and reduced a lookup to 0.05-0.08 ms.
+
+    Returns how many indexes were created. Callers should treat failure as
+    non-fatal: the old unindexed database still works, just slowly.
+    """
+    db = pathlib.Path(db_path) if db_path is not None else (
+        pathlib.Path(__file__).parent.parent / 'corpus' / 'content.db')
+    if not db.is_file():
+        return 0
+    creados = 0
+    con = sqlite3.connect(str(db), timeout=30.0)
+    try:
+        tablas = [r[0] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")]
+        for tabla in tablas:
+            if str(tabla).lower().startswith('sqlite_'):
+                continue
+            tabla_sql = str(tabla).replace('"', '""')
+            columnas = {r[1] for r in con.execute(
+                'PRAGMA table_info("%s")' % tabla_sql)}
+            if 'id' not in columnas:
+                continue
+            indice = 'ix_%s_id' % tabla
+            indice_sql = indice.replace('"', '""')
+            existentes = {r[1] for r in con.execute(
+                'PRAGMA index_list("%s")' % tabla_sql)}
+            if indice in existentes:
+                continue
+            con.execute('CREATE INDEX "%s" ON "%s"("id")'
+                        % (indice_sql, tabla_sql))
+            creados += 1
+        if creados:
+            con.commit()
+            log.info('content.db: %d indices por id creados', creados)
+    finally:
+        con.close()
+    return creados
 
 
 _VEL_MONTURA = {}
@@ -2895,8 +2959,7 @@ def entregar(char_id: int, item_id: int, ranura: int):
     struct.pack_into('<H', b, 42, ranura)
     dur = durabilidad(item_id)
     if es_mascota(item_id):
-        nombres_elfos = {3396: b"Water Elf\x00", 3397: b"Fire Elf\x00", 3398: b"Wind Elf\x00", 3399: b"Earth Elf\x00"}
-        nom_pet = nombres_elfos.get(item_id, b"Pet\x00")
+        nom_pet = nombre_mascota_en(item_id)
         b[17:17 + len(nom_pet)] = nom_pet
         struct.pack_into('<I', b, 48, 100)
         struct.pack_into('<I', b, 52, 100)

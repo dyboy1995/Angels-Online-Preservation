@@ -81,13 +81,19 @@ tbody tr:nth-child(even){background:#f8fbfc}
 tbody tr:hover{background:#eef7fb}
 tbody tr:last-child td{border-bottom:0}
 td:first-child{width:84px}
-td:nth-child(2){min-width:185px;max-width:280px}
+td:nth-child(2){min-width:240px;max-width:330px}
 td:nth-child(3){min-width:260px;max-width:500px}
 td:nth-child(5){width:92px;white-space:nowrap}
 td:nth-child(6){width:118px;white-space:nowrap}
 td:last-child{min-width:165px}
 .id-code{display:inline-block;padding:2px 6px;border-radius:5px;background:#edf3f7;color:#3d5b6d;
   font-family:Consolas,"Cascadia Mono",monospace;font-size:12px}
+.name-cell{display:flex;align-items:flex-start;gap:10px}
+.item-icon{flex:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;
+  border:1px solid #e0eaf0;border-radius:8px;background:linear-gradient(180deg,#fbfdfe,#eef5f9);overflow:hidden}
+.item-icon img{width:100%;height:100%;object-fit:contain;image-rendering:auto}
+.item-icon.none{color:#a7b8c4;font-size:15px;font-weight:700;background:#f5f8fa}
+.item-text{min-width:0}
 .item-name{color:#115a7a;font-weight:700;overflow-wrap:anywhere}
 .missing{color:#a3520c;font-weight:700}
 .server-name{display:block;margin-top:2px;color:#6b8494;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
@@ -178,13 +184,13 @@ button.copy:hover{background:var(--accent-soft)}
       </div>
       <p class="build">数据生成于 __GENERATED_AT__<br>不连接游戏 · 不执行 GM 命令</p>
     </div>
-    <p class="lead">全部数据直接取自当前简中客户端 <code>D:\天使之恋Online</code> 的 item 表：说明一列完整平铺、直接可读，不用逐条点开；说明与装备属性都能作为关键词搜索。分类下拉先按武器、防具、宠物、坐骑等大类分组，展开后可选轻甲、法袍、饰品等细分，再组合等级区间、品质筛选。查到 ID 后复制 <code>/item ID 1</code>，在 Preservation 服务端使用。</p>
+    <p class="lead">全部数据直接取自当前简中客户端 <code>D:\天使之恋Online</code> 的 item 表：说明一列完整平铺、直接可读，不用逐条点开；说明与装备属性都能作为关键词搜索。分类下拉先按武器、防具、宠物、坐骑等大类分组，展开后可选轻甲、法袍、饰品等细分，再组合等级区间、品质筛选。每条左侧的图标也来自客户端本体（<code>shape/item</code> 里的 SHP 直接解码），找不到图标的旧 ID 留浅色占位。查到 ID 后复制 <code>/item ID 1</code>，在 Preservation 服务端使用。</p>
     <div class="stats" id="summary" aria-label="目录概况"></div>
     <div class="note">
       <strong>有记录不等于可用或可掉落。</strong>缺中文映射、测试/隐藏或新版本道具请先用小号核验。
       <details>
         <summary>数据口径与翻译说明</summary>
-        <p>名称与说明来自当前客户端 <code>D:\天使之恋Online</code> pak 内的 <code>setting/gb/item*.xml</code>（每张表取 pak 编号最高的一版，与客户端加载顺序一致；属性名沿用繁体，文本已是简体）。简体名称优先采用官方本地化映射（zh_CN.json），缺失时由客户端名称补齐。英文名取自服务端 <code>corpus/content.db</code> 供搜索对照。带“客户端缺失”徽标的是服务端存在、当前客户端已删除的旧 ID。个别早期活动文案没有官方中文版本，会显示“暂无官方中文说明”。</p>
+        <p>名称与说明来自当前客户端 <code>D:\天使之恋Online</code> pak 内的 <code>setting/gb/item*.xml</code>（每张表取 pak 编号最高的一版，与客户端加载顺序一致；属性名沿用繁体，文本已是简体）。简体名称优先采用官方本地化映射（zh_CN.json），缺失时由客户端名称补齐。英文名取自服务端 <code>corpus/content.db</code> 供搜索对照。带“客户端缺失”徽标的是服务端存在、当前客户端已删除的旧 ID。个别早期活动文案没有官方中文版本，会显示“暂无官方中文说明”。图标走 item 表的 <code>原型介面</code> → <code>setting/itemicon*.xml</code> → <code>shape/item/i####.SHP</code>，同一张图常被成百个道具共用；客户端没有收录图的旧 ID 直接显示占位符。</p>
       </details>
     </div>
   </header>
@@ -242,6 +248,10 @@ button.copy:hover{background:var(--accent-soft)}
           <input id="described" type="checkbox">
           <span>仅看有说明</span>
         </label>
+        <label class="check-field" for="iconed">
+          <input id="iconed" type="checkbox">
+          <span>仅看有图标</span>
+        </label>
       </div>
       <p class="error" id="filter-error" role="alert" hidden>最低等级不能高于最高等级。</p>
     </section>
@@ -295,7 +305,7 @@ button.copy:hover{background:var(--accent-soft)}
           <button class="secondary" type="submit">前往</button>
         </form>
       </nav>
-      <p class="footnote">分类下拉按一级大类分组，展开后显示细分类；“防具”下分为轻甲、重甲、法袍、铠甲、其他衣服，以及头饰、手套、鞋子、披风、饰品、盾牌、背包、徽章。衣服类细分由物品名称推断，可能与客户端原始“衣服”分类不完全一致。等级字段优先采用“等级限制”，缺失时采用物品等级；排序时空值始终放在最后，少量原始负等级（常见于测试或特殊道具）仍按数值参与排序。“价”为客户端 <code>價格</code>（商店参考价），“收购”为 <code>收購價格</code>（卖给 NPC）；“不可交易”与“装备绑定”为客户端标记。重量排序按数值进行。每页可选 20、50、100 或 200 条。ID 在多张 item 表重复时按客户端加载顺序（item → item9）取首条。原始图标版目录见项目根目录 <code>items.html</code>。</p>
+      <p class="footnote">分类下拉按一级大类分组，展开后显示细分类；“防具”下分为轻甲、重甲、法袍、铠甲、其他衣服，以及头饰、手套、鞋子、披风、饰品、盾牌、背包、徽章。衣服类细分由物品名称推断，可能与客户端原始“衣服”分类不完全一致。等级字段优先采用“等级限制”，缺失时采用物品等级；排序时空值始终放在最后，少量原始负等级（常见于测试或特殊道具）仍按数值参与排序。“价”为客户端 <code>價格</code>（商店参考价），“收购”为 <code>收購價格</code>（卖给 NPC）；“不可交易”与“装备绑定”为客户端标记。重量排序按数值进行。每页可选 20、50、100 或 200 条。ID 在多张 item 表重复时按客户端加载顺序（item → item9）取首条。图标用 <code>tools/shp_icon.py</code> 在本机从客户端 pak 解码成 <code>icons/</code> 下的小 PNG（不联网、也不进版本库）；换客户端或更新 pak 后重新生成即可。原始图标版目录见项目根目录 <code>items.html</code>。</p>
     </section>
   </main>
 </div>
@@ -460,6 +470,7 @@ button.copy:hover{background:var(--accent-soft)}
   const levelMin = document.getElementById('level-min');
   const levelMax = document.getElementById('level-max');
   const described = document.getElementById('described');
+  const iconed = document.getElementById('iconed');
   const filterError = document.getElementById('filter-error');
   const rows = document.getElementById('rows');
   const count = document.getElementById('count');
@@ -506,6 +517,7 @@ button.copy:hover{background:var(--accent-soft)}
   let describedCount = 0;
   let leveledCount = 0;
   let attrCount = 0;
+  let iconCount = 0;
 
   for (const item of items) {
     if (!item.kind) item.kind = '未分类';
@@ -523,6 +535,7 @@ button.copy:hover{background:var(--accent-soft)}
     if (item.description && item.description !== '暂无官方中文说明。') describedCount += 1;
     if (item._level !== null) leveledCount += 1;
     if (item.attrs) attrCount += 1;
+    if (item.icon) iconCount += 1;
     groupCounts.set(item._group, (groupCounts.get(item._group) || 0) + 1);
     if (!fineCountsByGroup.has(item._group)) fineCountsByGroup.set(item._group, new Map());
     const groupKinds = fineCountsByGroup.get(item._group);
@@ -540,6 +553,7 @@ button.copy:hover{background:var(--accent-soft)}
       [items.length, '条记录'],
       [namedCount, '有中文名'],
       [describedCount, '有说明'],
+      [iconCount, '有图标'],
       [attrCount, '有属性'],
       [leveledCount, '有等级字段'],
       [groupCounts.size, '个大类'],
@@ -655,16 +669,40 @@ button.copy:hover{background:var(--accent-soft)}
     idCell.append(idCode);
 
     const nameCell = cell(row, '');
+    const nameWrap = document.createElement('div');
+    nameWrap.className = 'name-cell';
+    const iconBox = document.createElement('span');
+    iconBox.className = 'item-icon';
+    if (item.icon) {
+      const image = document.createElement('img');
+      image.src = `icons/${item.icon}.png`;
+      image.alt = '';
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.addEventListener('error', () => {
+        iconBox.classList.add('none');
+        iconBox.replaceChildren(document.createTextNode('?'));
+      }, {once: true});
+      iconBox.append(image);
+    } else {
+      iconBox.classList.add('none');
+      iconBox.textContent = '—';
+      iconBox.title = '客户端没有这个道具的图标';
+    }
+    const nameText = document.createElement('div');
+    nameText.className = 'item-text';
     const name = document.createElement('span');
     name.className = item.zh ? 'item-name' : 'missing';
     name.textContent = item.zh || '无中文映射';
-    nameCell.append(name);
+    nameText.append(name);
     if (item.en) {
       const english = document.createElement('span');
       english.className = 'server-name';
       english.textContent = item.en;
-      nameCell.append(english);
+      nameText.append(english);
     }
+    nameWrap.append(iconBox, nameText);
+    nameCell.append(nameWrap);
 
     const descCell = cell(row, '');
     if (item.description) {
@@ -692,7 +730,9 @@ button.copy:hover{background:var(--accent-soft)}
     if (item.quality) badge(categoryCell, qualityClass.get(item.quality) || 'q-other', item.quality);
     if (item.notrade) badge(categoryCell, 'flag-notrade', '不可交易');
     if (item.bind) badge(categoryCell, 'flag-bind', '装备绑定');
-    if (item.noserver) badge(categoryCell, 'flag-noserver', '客户端缺失',
+    if (item.noserver) badge(categoryCell, 'flag-noserver', '服务端缺失',
+      '客户端 item 表中存在，但服务端 content.db 里没有此 ID');
+    if (item.client_missing) badge(categoryCell, 'flag-noserver', '客户端缺失',
       '服务端 content.db 里存在，但当前客户端 item 表中已无此 ID');
 
     const levelCell = cell(row, item._level === null ? '—' : `Lv ${item.level}`);
@@ -894,6 +934,7 @@ button.copy:hover{background:var(--accent-soft)}
         if (minimum !== null && (item._level === null || item._level < minimum)) return false;
         if (maximum !== null && (item._level === null || item._level > maximum)) return false;
         if (described.checked && (!item.description || item.description === '暂无官方中文说明。')) return false;
+        if (iconed.checked && !item.icon) return false;
         for (const word of words) {
           if (!item._search.includes(word)) return false;
         }
@@ -923,6 +964,7 @@ button.copy:hover{background:var(--accent-soft)}
     levelMin.value = '';
     levelMax.value = '';
     described.checked = false;
+    iconed.checked = false;
     state.sortKey = 'id';
     state.sortDir = 1;
     state.page = 0;
@@ -945,7 +987,7 @@ button.copy:hover{background:var(--accent-soft)}
   syncSortUi();
 
   query.addEventListener('input', scheduleFilter);
-  for (const element of [category, quality, coverage, described]) {
+  for (const element of [category, quality, coverage, described, iconed]) {
     element.addEventListener('change', filterAndRender);
   }
   for (const element of [levelMin, levelMax]) {

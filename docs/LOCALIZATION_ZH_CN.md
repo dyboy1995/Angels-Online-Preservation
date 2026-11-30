@@ -96,7 +96,7 @@ reload the settings and refresh existing NPCs.
 | --- | --- |
 | `TASA_EXP_BASE` | 1.0 |
 | `TASA_SKILL_EXP_BASE` | 100.0 |
-| `TASA_DROP_BASE` | 3.0 |
+| `TASA_DROP_BASE` | 1.0 |
 | `EVENTO_FIN_DE_SEMANA_AUTOMATICO` | False |
 
 Disabling automatic weekend events prevents an implicit change to 2x EXP,
@@ -104,8 +104,34 @@ Disabling automatic weekend events prevents an implicit change to 2x EXP,
 continue to add their documented bonuses. Quest rewards, fixed event rewards
 and skill vouchers retain their existing rules.
 
-The existing normal-monster drop algorithm applies `min(0.95, 0.90 * rate)`:
-the configured 3x rate is used by that path and does not multiply item
-quantities by three. Boss-guaranteed drops keep their existing behavior. Gold
-remains 8x. Player
+Normal monsters use `min(1.0, 0.005 * rate)`: the final base chance is 0.5%
+with the 1x rate, and drop buffs scale that chance without multiplying item
+quantities. Boss-guaranteed drops keep their existing 100% behavior. Gold
+remains 5x. Player
 critical damage remains 1.5x, with chance derived from stats and buffs (90% cap).
+
+## 2026-11-23 道具目录全名
+
+`data/localization/items.zh-CN.html` 之前只显示 `基本名稱`，而客户端游戏内
+显示的是 `原型名稱 + 基本名稱`。例如 24312「仲夏海滩附魔服饰券」在客户端里
+`原型名稱=仲夏海滩`、`基本名稱=附魔服饰券`，旧目录因此只显示「附魔服饰券」，
+按游戏里看到的全名搜索不到。
+
+`tools/build_item_catalog_zh_cn.py` 现在按客户端规则拼接全名（中文不加空格、
+西文加空格），`zh_CN.json` 仅在包含人工改名（与 `基本名稱` 不同）时覆盖。
+重新生成后：
+
+- 43,665 个道具补回前缀；26,799 个原本与其他道具重名的条目现在唯一，
+  5,271 个重名家族（如 79 个「附魔服饰券」、130 个「顶级轻装礼盒」）完成区分。
+- 共 84,034 条：83,190 条来自客户端 item..item9，844 条是服务端旧 ID。
+  商城、掉落、兑换、制作、登录/在线奖励、套卡的物品引用全部命中。
+- 仍缺中文名的是 844 个服务端独有的 2025 万圣节英文道具，以及 8 个空行/
+  隐藏提示行；客户端没有中文名可补。
+- `itemset.xml` 套装 488–490 引用了 83159–83171，但客户端 item 表与服务端
+  都没有定义，未凭空编造条目。
+
+重新生成：
+
+```powershell
+.\.venv\Scripts\python.exe tools/build_item_catalog_zh_cn.py
+```

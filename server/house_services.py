@@ -153,6 +153,36 @@ def xml_rows(name, include_big5=False):
 
 
 @functools.lru_cache(maxsize=None)
+def _xml_ascii_names(name, preferido):
+    """ASCII item names from every XML variant, parsed once per table.
+
+    `misiones.nombre_item_en` used to walk the nine item tables with
+    `xml_row_variants` for every new item, reparsing all XML files each time.
+    The first potion of a session spent 1.3 s there (measured 2026-11-30).
+    Keep the first ASCII name in the same low-to-high path order that
+    `xml_row_variants` returned before, but build the map only once.
+    """
+    resultado = {}
+    for ruta in rutas_tabla(name, include_big5=True):
+        try:
+            for elemento in ET.parse(ruta).getroot():
+                crudo = elemento.get('編號') or elemento.get('编号')
+                if crudo is None or not str(crudo).strip().isdigit():
+                    continue
+                nombre = str(elemento.get('基本名稱') or '').strip()
+                if nombre and nombre.isascii():
+                    resultado.setdefault(int(crudo), nombre)
+        except (OSError, ET.ParseError):
+            continue
+    return resultado
+
+
+def xml_ascii_names(name):
+    """Cached `{item_id: first ASCII name}` for one item table."""
+    return _xml_ascii_names(name, idioma_tabla())
+
+
+@functools.lru_cache(maxsize=None)
 def _xml_row_variants(name, identifier, include_big5, preferido):
     """Todas las versiones de una fila, de menor a mayor prioridad.
 
@@ -182,10 +212,12 @@ def xml_row_variants(name, identifier, include_big5=False):
 def invalidar_tablas():
     """Limpia la cache compartida; util al cambiar AO_LOCALE en pruebas."""
     _xml_rows_merge.cache_clear()
+    _xml_ascii_names.cache_clear()
     _xml_row_variants.cache_clear()
 
 
 xml_rows.cache_clear = invalidar_tablas
+xml_ascii_names.cache_clear = invalidar_tablas
 
 
 @functools.lru_cache(maxsize=None)

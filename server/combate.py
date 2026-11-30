@@ -1261,7 +1261,10 @@ def botin_items(npc_type: int, nombre: str = '', nivel: int = 0, buffs=None) -> 
     if jefe_garantizado:
         drops.append(random.choice(candidatos))
         return drops
-    prob = min(0.95, 0.90 * configuracion.multiplicador_drop(buffs))
+    # El 0,5 % es la probabilidad final con la tasa de drop a 1x. Los buffs
+    # de 掉寶加倍 siguen multiplicando esa probabilidad, con tope del 100 %.
+    prob = min(1.0, configuracion.PROBABILIDAD_BOTIN_NORMAL
+               * configuracion.multiplicador_drop(buffs))
     if random.random() < prob:
         drops.append(random.choice(candidatos))
     return drops

@@ -333,12 +333,7 @@ def nombre_item_en(item_id: int) -> str:
             import house_services as _hs_en
             for numero in range(1, 10):
                 tabla = 'item%s.xml' % ('' if numero == 1 else numero)
-                for fila in _hs_en.xml_row_variants(
-                        tabla, iid, include_big5=True):
-                    candidato = str(fila.get('基本名稱') or '').strip()
-                    if candidato and candidato.isascii():
-                        nombre = candidato
-                        break
+                nombre = _hs_en.xml_ascii_names(tabla).get(iid, '')
                 if nombre and nombre.isascii():
                     break
         except Exception:
@@ -720,6 +715,7 @@ def misiones_disponibles_npc(p, npc_nombre: str, stage: int = 0, entidad: int = 
 # antes se puede terminar despues (wiki: Top Student Training, Notes).
 MISIONES_ALUMNO = frozenset({100, 101, 102} | set(range(106, 121)))
 MISION_TOP_STUDENT = 123
+FACCIONES_ELEGIDAS = frozenset({'Aurora', 'Shadow', 'Steel', 'Beasts'})
 
 
 def es_graduado(p) -> bool:
@@ -748,6 +744,33 @@ def cerrar_misiones_de_alumno(p) -> list:
     if tocadas:
         p.quests = nueva
     return tocadas
+
+
+def completar_eleccion_de_pais(p) -> bool:
+    """Marca la 103 como completada conservando el resto de misiones.
+
+    El cliente recibe el 0x0022 de finalizacion al llegar a la ciudad, pero
+    hasta ahora el servidor dejaba (103, 0) en el guardado. Al reenviar el
+    QUEST_LOG, esa entrada volvia al cliente como una mision activa.
+    """
+    if not p:
+        return False
+    qid = _cl.QUEST_ELEGIR_PAIS
+    if not tiene_mision(p, qid) or mision_completada(p, qid):
+        return False
+    paso_completado = total_pasos_mision(qid) + 1
+    p.quests = [
+        (q, paso_completado if q == qid else pa)
+        for q, pa in (p.quests or [])
+    ]
+    return True
+
+
+def reparar_eleccion_de_pais(p) -> bool:
+    """Repara guardados viejos de un personaje que ya llego a su faccion."""
+    if not p or getattr(p, 'faction', None) not in FACCIONES_ELEGIDAS:
+        return False
+    return completar_eleccion_de_pais(p)
 
 
 def aceptar_mision(ses, qid: int) -> bool:

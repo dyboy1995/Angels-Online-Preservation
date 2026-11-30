@@ -277,7 +277,7 @@
       "klass": 199,
       "monstruo": false,
       "tile": [
-        311,
+        310,
         61
       ],
       "direccion": 6,
@@ -348,7 +348,7 @@
       "monstruo": false,
       "tile": [
         251,
-        19
+        20
       ],
       "direccion": 6,
       "visible": 1
@@ -615,7 +615,7 @@
       "monstruo": false,
       "tile": [
         329,
-        137
+        138
       ],
       "direccion": 6,
       "visible": 1
@@ -978,7 +978,7 @@
       "klass": 199,
       "monstruo": false,
       "tile": [
-        272,
+        271,
         31
       ],
       "direccion": 6,

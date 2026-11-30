@@ -64,7 +64,11 @@ def leer_indice(data: bytes):
                              mtime=mtime, mdate=mdate, made=made, need=need,
                              eattr=eattr))
         off += 46 + fn_len + ex_len + cm_len
-    if len(entradas) not in (n_a, n_b):
+    # Algunos paks reconstruidos por herramientas antiguas dejan los dos
+    # contadores del pie a cero aunque el indice si trae todas las entradas.
+    # Solo se tolera ese caso (0/0); un contador distinto sigue siendo error.
+    contadores_ausentes = n_a == 0 and n_b == 0
+    if not contadores_ausentes and len(entradas) not in (n_a, n_b):
         raise ValueError('contadores %d/%d, leidas %d' % (n_a, n_b, len(entradas)))
     return entradas, cd_offset
 

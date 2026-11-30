@@ -4,10 +4,16 @@
 - 主数据 = 当前简中客户端 `D:\\天使之恋Online` 的 setting/gb/item*.xml（简中客户端
   只在 GB 目录携带 item 表，属性名仍为繁体；取每个表所在 pak 编号最高的一版，
   与客户端加载顺序一致），名称/说明/分类/重量/价格/绑定等字段全部取自客户端。
+  客户端把活动、等级等前缀放在「原型名稱」，游戏内显示名为「原型名稱+基本名稱」，
+  因此中文名按同样规则拼接（旧 items.html 的 name 字段也是 prefix+raw）。
 - 服务端 `corpus/content.db` 只保留两个用途：英文原名对照（搜索用），以及补齐
   客户端里已经不存在的少量旧 ID。列名结构沿用该库的 item..item9 模板。
-- 简体名优先用 data/localization/zh_CN.json 的官方映射，缺失时由客户端名称
-  （必要时经 LCMapStringEx 转换）补齐。
+- 简体名按客户端全名（原型名稱+基本名稱）拼接；data/localization/zh_CN.json
+  只有基本名稱，因此仅当其中是人工改名（与基本名稱不同）时才覆盖客户端全名，
+  其余缺字由客户端名称经 LCMapStringEx 转换补齐。
+- 图标：item 表的 原型介面 -> setting/itemicon*.xml -> shape/item/i####.SHP，
+  与客户端同一套加载顺序；由 tools/shp_icon.py 解码成 icons/ 下的小 PNG。
+  一张图常被成百个道具共用，客户端没收录的旧 ID 留空。
 """
 import argparse
 import contextlib
@@ -29,7 +35,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 TABLES = ('item', 'item2', 'item3', 'item4', 'item5', 'item6', 'item7', 'item8', 'item9')
 CLIENTE_PREDETERMINADO = pathlib.Path(r'D:\天使之恋Online')
 sys.path.insert(0, str(ROOT / 'server'))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import paks_cliente
+import shp_icon
 
 
 _PLACEHOLDER = re.compile(r'^(?:/c\$\d+)?%s(?:/c\*)?$', re.IGNORECASE)
@@ -278,14 +286,39 @@ def attribute_summary(row, mapping):
     return to_simplified(' · '.join(parts))
 
 
+def _clean_text(value):
+    return re.sub(r'\s+', ' ', str(value or '')).strip()
+
+
 def _english_name(name, prefix):
-    name = str(name or '')
-    prefix = str(prefix or '')
+    name = _clean_text(name)
+    prefix = _clean_text(prefix)
     if not name:
         return ''
     if prefix and prefix.casefold() not in name.casefold():
-        return f'{prefix} {name}'.strip()
+        return _clean_text(f'{prefix} {name}')
     return name
+
+
+_CJK = re.compile(r'[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]')
+
+
+def display_name(prefix, base):
+    """客户端显示名：原型名稱 + 基本名稱（中文直接相连，西文用空格分隔）。
+
+    客户端道具表把「仲夏海滩」这类活动/等级前缀放在原型名稱，基本名稱只存
+    「附魔服饰券」。游戏内提示框显示的是两者拼接后的全名，所以目录也必须
+    拼接，否则按游戏里看到的名字搜不到对应条目。
+    """
+    prefix = re.sub(r'\s+', ' ', str(prefix or '')).strip()
+    base = re.sub(r'\s+', ' ', str(base or '')).strip()
+    if not base:
+        return prefix
+    if not prefix or prefix.casefold() in base.casefold():
+        return base
+    if _CJK.search(prefix) or _CJK.search(base):
+        return f'{prefix}{base}'
+    return f'{prefix} {base}'
 
 
 def _shared_fields(kind, level, quality, weight, price, sell, attribs, server_row):
@@ -311,18 +344,26 @@ def _shared_fields(kind, level, quality, weight, price, sell, attribs, server_ro
     return row
 
 
-def item_from_client(identifier, table, attribs, server, translations, fallbacks):
+def item_from_client(identifier, table, attribs, server, translations, fallbacks,
+                     icons=None):
     """客户端行 + 服务端对照（英文名、兜底等级/价格）。server 为 None 表示服务端库里没有。"""
     server_row = server[1] if server else {}
-    name = str(attribs.get('基本名稱') or '')
-    client_prefix = str(attribs.get('原型名稱') or '')
+    name = _clean_text(attribs.get('基本名稱'))
+    client_prefix = _clean_text(attribs.get('原型名稱'))
+    official = _clean_text(translations.get(str(identifier)))
+    # 官方映射表只保存基本名稱；客户端游戏内显示的是原型名稱 + 基本名稱。
+    # 只有人工改过的映射（与基本名稱不同）才优先，否则按客户端全名显示。
+    if official and official != name:
+        chinese = official
+    else:
+        chinese = chinese_or(display_name(client_prefix, name)) or official or chinese_or(name)
     english = _english_name(
         server_row.get('基本名稱'), server_row.get('原型名稱'))
     if not english and client_prefix and not _HAN.search(client_prefix):
         english = client_prefix
     item = {
         'id': int(identifier),
-        'zh': translations.get(str(identifier)) or chinese_or(name),
+        'zh': chinese,
         'en': english,
         'kind': str(attribs.get('物品類別') or server_row.get('物品類別') or '') or '未分类',
         'level': str(attribs.get('等級限制') or attribs.get('物品等級')
@@ -332,6 +373,9 @@ def item_from_client(identifier, table, attribs, server, translations, fallbacks
             attribs.get('說明定義') or '', server_row.get('說明定義') or '', fallbacks),
         'table': table,
     }
+    icon = (icons or {}).get(str(attribs.get('原型介面') or server_row.get('原型介面') or ''))
+    if icon:
+        item['icon'] = icon
     item.update(_shared_fields(
         item['kind'], item['level'], item['quality'],
         attribs.get('重量') or server_row.get('weight'),
@@ -347,18 +391,22 @@ def item_from_client(identifier, table, attribs, server, translations, fallbacks
     return item
 
 
-def item_from_server(identifier, table, row, translations, fallbacks):
+def item_from_server(identifier, table, row, translations, fallbacks, icons=None):
     """服务端独有的旧 ID（客户端已删）：沿用 content.db 的列结构。"""
     item = {
         'id': int(identifier),
-        'zh': translations.get(str(identifier), ''),
+        'zh': _clean_text(translations.get(str(identifier), '')),
         'en': _english_name(row.get('基本名稱'), row.get('原型名稱')),
         'kind': str(row.get('物品類別') or '') or '未分类',
         'level': str(row.get('等級限制') or row.get('物品等級') or ''),
         'quality': str(row.get('顏色') or ''),
         'description': localize_description('', row.get('說明定義') or '', fallbacks),
         'table': table,
+        'client_missing': 1,
     }
+    icon = (icons or {}).get(str(row.get('原型介面') or ''))
+    if icon:
+        item['icon'] = icon
     item.update(_shared_fields(
         item['kind'], item['level'], item['quality'],
         row.get('weight'), row.get('price'), row.get('收購價格'),
@@ -370,7 +418,7 @@ def item_from_server(identifier, table, row, translations, fallbacks):
     return item
 
 
-def read_items(database, catalog, client_items=None, fallbacks=None):
+def read_items(database, catalog, client_items=None, fallbacks=None, icons=None):
     """客户端为主、服务端补齐的完整道具目录，按 ID 升序。"""
     translations = json.loads(catalog.read_text(encoding='utf-8'))['item']
     client_items = client_items or {}
@@ -392,12 +440,12 @@ def read_items(database, catalog, client_items=None, fallbacks=None):
         ident = int(identifier)
         items[ident] = item_from_client(
             ident, table, attribs, server_rows.get(ident),
-            translations, fallbacks,
+            translations, fallbacks, icons,
         )
     for identifier, (table, row) in server_rows.items():
         if identifier not in items:
             items[identifier] = item_from_server(
-                identifier, table, row, translations, fallbacks,
+                identifier, table, row, translations, fallbacks, icons,
             )
     return sorted(items.values(), key=lambda row: row['id'])
 
@@ -426,13 +474,25 @@ def main():
         '--fallbacks', type=pathlib.Path,
         default=ROOT / 'tools/item_description_fallbacks_zh_cn.json',
     )
+    parser.add_argument(
+        '--icons-dir', type=pathlib.Path, default=None,
+        help='图标 PNG 输出目录（默认与 --output 同级的 icons/）')
     parser.add_argument('--no-client', action='store_true')
     args = parser.parse_args()
     client = args.client or default_client()
     json_output = args.json_output or args.output.with_suffix('.json')
+    icons, shapes = {}, {}
+    if not args.no_client:
+        if not shp_icon.pillow_available():
+            print('警告：未安装 Pillow，目录将不含图标（pip install pillow 后重建）', file=sys.stderr)
+        else:
+            try:
+                icons, shapes = shp_icon.read_client_icons(client)
+            except Exception as error:      # 图标是可选装饰，坏了也照样出目录
+                print(f'警告：无法读取客户端图标（{error}），目录将不含图标', file=sys.stderr)
     client_items = {} if args.no_client else read_client_items(client)
     items = read_items(
-        args.database, args.catalog, client_items, load_fallbacks(args.fallbacks))
+        args.database, args.catalog, client_items, load_fallbacks(args.fallbacks), icons)
     data = json.dumps(items, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c')
     template = (ROOT / 'tools/item_catalog_zh_cn.html').read_text(encoding='utf-8')
     output = template.replace('__GENERATED_AT__', datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))
@@ -446,13 +506,25 @@ def main():
         json.dumps(items, ensure_ascii=False, separators=(',', ':')),
         encoding='utf-8',
     )
+    icon_report = ''
+    if icons:
+        destination = args.icons_dir or (args.output.parent / 'icons')
+        try:
+            written, missing = shp_icon.export_icons(
+                shapes, {row['icon'] for row in items if row.get('icon')}, destination)
+        except ImportError:
+            icon_report = '; icons skipped (Pillow not installed)'
+        else:
+            icon_report = f'; {written} icons in {destination}' + (
+                f' ({missing} unreadable)' if missing else '')
     print(
         f'{len(items)} items; {sum(bool(row["zh"]) for row in items)} CN names; '
         f'{sum(bool(row.get("description")) and row["description"] != "暂无官方中文说明。" for row in items)} CN descriptions; '
         f'{sum(not row.get("description") for row in items)} without description; '
         f'{sum(row.get("description") == "暂无官方中文说明。" for row in items)} pending translation; '
         f'{sum(bool(row.get("noserver")) for row in items)} client-only ids; '
-        f'{args.output} + {json_output}'
+        f'{sum(bool(row.get("icon")) for row in items)} with icon; '
+        f'{args.output} + {json_output}{icon_report}'
     )
 
 

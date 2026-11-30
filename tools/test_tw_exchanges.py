@@ -105,24 +105,13 @@ def test_all_removed_recipes_keep_native_costs_rewards_and_separate_groups():
     assert sum(r.get('群組') == '607' for r in current.values()) == 2
 
 
-def test_2026_anniversary_groups_are_the_native_cn_ones():
-    """El oficial CN trae las cinco ondas en los grupos 683..687, nativos.
-
-    Ya no hay copia aislada de recetas TW: el arbol sale de spmsg.xml y cada
-    onda es un NPC con su propia raiz (verificado en el oficial 2026-11-23).
-    """
+def test_2026_anniversary_groups_remain_but_the_npc_is_not_spawned():
+    """Los grupos nativos 683..687 se conservan; el NPC ya no se publica."""
     current = hs.xml_rows('exchange.xml')
     # El cliente CN trae las cinco ondas en los grupos 683..687.
     for group in range(683, 688):
         assert any(row.get('群組') == str(group) for row in current.values()), group
-    # Localmente se sirven las dos ondas que el oficial tenia desplegadas
-    # (captura 2026-11-23): 第二波(武器)=684 y 第三波(防具)=685.
-    for group, raiz in ((684, 514662), (685, 514663)):
-        assert rm.datos()['exchange_owners'][str(group)] == 'Anniversary Angel'
-        assert path_to_group(group, raiz) is not None, group
-    npcs = {n['entity_id']: n for n in rm.datos()['npcs'] if n.get('npc_type') == 14771}
-    assert npcs[71410141]['root'] == 514662      # (168,85) 第二波 (武器类)
-    assert npcs[71410010]['root'] == 514663      # (165,86) 第三波 (防具类)
+    assert not any(n.get('npc_type') == 14771 for n in rm.datos()['npcs'])
 
 
 def test_menu_labels_are_installed_english_and_every_group_is_reachable():

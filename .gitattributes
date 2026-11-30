@@ -1,0 +1,9 @@
+# El paquete ZH se comparte por zip y se abre con doble clic, asi que sus
+# launchers tienen que llegar al disco con CRLF. El 21/11/2026 el paquete se
+# genero con .bat en UTF-8 + LF: cmd.exe desincronizo la lectura y llego a
+# ejecutar "ershell.exe" en vez de "powershell.exe". Se guardan en LF en el
+# repo y se piden CRLF al hacer checkout. Los .bat son ASCII puro; el chino
+# va en los .ps1, que PowerShell lee como UTF-8 (con BOM).
+packaging/zh-cn/** text eol=crlf
+# Windows cmd.exe launchers must also use CRLF in the workspace root.
+/*.bat text eol=crlf

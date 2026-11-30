@@ -12,6 +12,7 @@ import struct
 import sqlite3
 import copy
 import logging
+import os
 from types import SimpleNamespace
 
 _TABLA = None
@@ -123,14 +124,22 @@ def bitmap(ids, limite: int) -> bytes:
 
 
 def perfil(crudo: bytearray, p) -> None:
-    """IGG sub_5E9C90; offsets INCLUDE the 2-byte opcode.
+    """Card Book bitmaps; offsets INCLUDE the 2-byte opcode.
 
     Replace captured account data even for an empty new Card Book.
+    CN 8.6.5.7 (005E74B0, copies at 005E84F7/005E8522) reads these
+    fields 0x800 bytes later than IGG, after its larger recipe bitmap.
+    The captured IGG profile is expanded here for the CN fields. Never
+    write card flags into the old offsets in CN: those are recipe bits.
     """
     if len(crudo) < 4119:
         raise ValueError('Profile too short for IGG Card Book bitmaps')
-    crudo[3959:4087] = bitmap(getattr(p, 'cartas', []), 1024)
-    crudo[4087:4119] = bitmap(getattr(p, 'cartas_canjes', []), 256)
+    inicio = 0x1777 if os.environ.get('AO_CLIENT_PROTOCOL') == 'cn-8.6.5.7' else 3959
+    fin = inicio + 128 + 32
+    if len(crudo) < fin:
+        crudo.extend(bytes(fin - len(crudo)))
+    crudo[inicio:inicio + 128] = bitmap(getattr(p, 'cartas', []), 1024)
+    crudo[inicio + 128:fin] = bitmap(getattr(p, 'cartas_canjes', []), 256)
 
 
 def premios(set_id: int, eleccion: int, tengo, canjeados) -> list:
